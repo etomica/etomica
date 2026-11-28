@@ -72,25 +72,22 @@ public class WalkerExterior {
     public WalkResult walk() {
         WalkResult result = new WalkResult();
         Vector3D position = new Vector3D();
+        // start on the launch sphere
         position.setRandomSphere(this.random);
         position.TE(this.boundingSphereRadius);
         position.PE(this.boundingSphereCenter);
-//        System.out.println("center "+this.boundingSphereCenter);
-//        System.out.println("radius "+this.boundingSphereRadius);
-//        position.E(-7.327586 , -19.809426 , 18.303763);
-//        position.E( -7.327586 , -19.809426 , 18.303763);
         result.startPoint.E(position);
 
         while(true) {
-//            System.out.println("position "+position);
+            // take a step of size that is small enough that we can't walk through
+            // our object
             double minDistanceSqr = this.findNearestPoint(position);
 //            System.out.println("minDistnaceSqr "+minDistanceSqr);
             double minDistance = Math.sqrt(minDistanceSqr);
             if (minDistance <= this.shellThickness) {
+                // we are so close to the object that we just assume that we hit
                 result.endPoint.E(position);
                 result.hitObject = true;
-//                System.out.println("walker absorbed");
-//                System.exit(0);
                 return result;
             }
 
@@ -99,24 +96,20 @@ public class WalkerExterior {
             step.setRandomSphere(this.random);
             step.TE(minDistance);
             position.PE(step);
-//            System.out.println("after step "+position);
-//            if (result.numSteps == 1) {
-//                position.E(-12.240174, -6.256060, 27.351211);
-//                System.out.println("after step => " + position);
-//            }
             double centerDistSqr = position.Mv1Squared(this.boundingSphereCenter);
-//            System.out.println("centerDistSqr "+centerDistSqr);
             if (centerDistSqr > this.boundingSphereRadius * this.boundingSphereRadius) {
+                // we have left the bounding sphere
                 double alpha = this.boundingSphereRadius / Math.sqrt(centerDistSqr);
                 if (this.random.nextDouble() < 1.0 - alpha) {
+                    // and we will escape to infinity
                     result.hitObject = false;
-//                    System.out.println("walker escapes");
-//                    System.exit(0);
                     return result;
                 }
 
+                // we return to the bounding sphere and contact the surface at some point
+                // the return point we choose is random, but biased;
+                //    it's more likely to be near our current out-of-sphere point
                 position = BiasedSpherePointDirect.generate(this.random, this.boundingSphereCenter, this.boundingSphereRadius, position, alpha);
-//                System.out.println("BSPD => "+position);
             }
         }
     }
