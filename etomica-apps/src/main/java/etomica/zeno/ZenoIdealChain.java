@@ -12,12 +12,10 @@ import etomica.data.AccumulatorAverageFixed;
 import etomica.data.DataPumpListener;
 import etomica.data.IData;
 import etomica.graphics.SimulationGraphic;
-import etomica.integrator.IntegratorListenerAction;
 import etomica.integrator.IntegratorMC;
 import etomica.potential.compute.PotentialComputeAggregate;
 import etomica.simulation.Simulation;
 import etomica.space3d.Space3D;
-import etomica.space3d.Vector3D;
 import etomica.species.ISpecies;
 import etomica.species.SpeciesBuilder;
 import etomica.util.ParameterBase;
@@ -42,16 +40,14 @@ public class ZenoIdealChain {
         else {
             params.numAtoms = 100;
             params.steps = 100;
-            params.walks = 100000;
-            params.eigen = true;
-            params.pForward = 1.0/6.0;
-            params.pBack = 1.0/6.0;
+            params.walks = 10000;
+            params.pForward = 0;
+            params.pBack = 0;
         }
 
         System.out.println("number of atoms: "+params.numAtoms);
         System.out.println("steps: "+params.steps);
         System.out.println("walks: "+params.walks);
-        System.out.println("eigenvalues for q: "+(params.eigen ? "on" : "off"));
         Simulation sim = new Simulation(Space3D.getInstance());
 //        sim.setRandom(new RandomMersenneTwister(5));
         AtomType type = AtomType.simpleFromSim(sim);
@@ -70,17 +66,17 @@ public class ZenoIdealChain {
         integrator.getMoveManager().addMCMove(moveIdealChain);
 
         MeterZENO meterZENO = new MeterZENO(sim.box(), sim.getRandom(), new double[]{1}, false, WalkerExterior.Shape.CUBE);
-        meterZENO.setEigenvaluesForPade(params.eigen);
+        meterZENO.setEigenvaluesForPade(true);
         meterZENO.setNumWalks(params.walks);
         AccumulatorAverageFixed accZENO = new AccumulatorAverageFixed(1);
         DataPumpListener pumpZENO = new DataPumpListener(meterZENO, accZENO);
         integrator.getEventManager().addListener(pumpZENO);
 
-        MeterZENO meterZENOeq21 = new MeterZENO(sim.box(), sim.getRandom(), new double[]{1}, true, WalkerExterior.Shape.CUBE);
-        meterZENOeq21.setEigenvaluesForPade(true);
-        meterZENOeq21.setNumWalks(params.walks);
-        meterZENOeq21.setBoundingSphere(new Vector3D(), 25);
-        integrator.getEventManager().addListener(new IntegratorListenerAction(meterZENOeq21));
+        MeterZENO2 meterZENO2 = new MeterZENO2(sim.box(), sim.getRandom(), new double[]{1}, false, WalkerExterior.Shape.CUBE);
+        meterZENO2.setNumWalks(params.walks);
+        AccumulatorAverageFixed accZENO2 = new AccumulatorAverageFixed(1);
+        DataPumpListener pumpZENO2 = new DataPumpListener(meterZENO2, accZENO2);
+        integrator.getEventManager().addListener(pumpZENO2);
 
         if (false) {
             ActivityIntegrate ai =new ActivityIntegrate(integrator);
@@ -94,14 +90,20 @@ public class ZenoIdealChain {
 
         IData dataAvg = accZENO.getData(accZENO.AVERAGE);
         IData dataErr = accZENO.getData(accZENO.ERROR);
+        System.out.println("K+- V+-");
         System.out.println("Hydrodynamic radius: " + dataAvg.getValue(0)+" "+dataErr.getValue(0));
         System.out.println("Practical conductivity: " + dataAvg.getValue(2)+" "+dataErr.getValue(2));
         System.out.println("Shape factor (q): " + dataAvg.getValue(3)+" "+dataErr.getValue(3));
         System.out.println("Practical viscosity: " + dataAvg.getValue(5)+" "+dataErr.getValue(5));
-        System.out.println("Practical viscosity just W: " + dataAvg.getValue(6)+" "+dataErr.getValue(6));
-
         System.out.println();
-        System.out.println("Eq 21 Intrinsic Viscosity: "+meterZENOeq21.getIntrinsicViscosityEq21());
+
+        dataAvg = accZENO2.getData(accZENO2.AVERAGE);
+        dataErr = accZENO2.getData(accZENO2.ERROR);
+        System.out.println("vectors");
+        System.out.println("Hydrodynamic radius: " + dataAvg.getValue(0)+" "+dataErr.getValue(0));
+        System.out.println("Practical conductivity: " + dataAvg.getValue(3)+" "+dataErr.getValue(3));
+        System.out.println("Shape factor (q): " + dataAvg.getValue(4)+" "+dataErr.getValue(4));
+        System.out.println("Practical viscosity: " + dataAvg.getValue(6)+" "+dataErr.getValue(6));
         long t2 = System.nanoTime();
         System.out.println("time: " + (double)(t2 - t1) / (double)1.0E9F);
     }
@@ -110,9 +112,7 @@ public class ZenoIdealChain {
         public int numAtoms;
         public long steps = 1000;
         public long walks = 1000;
-        public boolean eigen;
         public double pBack, pForward;
-        public boolean doEq21;
     }
 }
 
