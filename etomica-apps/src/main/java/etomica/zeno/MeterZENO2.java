@@ -69,10 +69,6 @@ public class MeterZENO2 implements IDataSource {
         this.shape = shape;
     }
 
-    public void setBoundingSphere(Vector center, double radius) {
-        walker.setBoundingSphere(center, radius);
-    }
-
     public void resetBoundingSphere() {
         BoundingSphereGenerator.BoundingSphere bs  = BoundingSphereGenerator.getBoundingSphere(box, sigmaByType, shape);
         walker.setBoundingSphere(bs.center, bs.radius);
@@ -133,10 +129,8 @@ public class MeterZENO2 implements IDataSource {
         wSum.PE(w);
     }
 
-    protected void recordMiss() {
-    }
-
-    public double[] getAllData() {
+    public IData getData() {
+        resetBoundingSphere();
         if (chargeBinWidth > 0) {
             computeCOM();
             chargeConfs++;
@@ -150,8 +144,6 @@ public class MeterZENO2 implements IDataSource {
             if (result.hitObject) {
                 hits++;
                 this.recordHit(result.startPoint, result.endPoint);
-            } else {
-                this.recordMiss();
             }
         }
 
@@ -174,7 +166,8 @@ public class MeterZENO2 implements IDataSource {
         double practicalConductivity = meanPolarizability / this.box.getLeafList().size();
         // std product uncertainty
         double intrinsicViscosity = q_eta * intrinsicConductivity;
-        return new double[]{Rh, meanPolarizability, intrinsicConductivity, practicalConductivity, q_eta, intrinsicViscosity, intrinsicViscosityConventional};
+        data.E(new double[]{Rh, meanPolarizability, intrinsicConductivity, practicalConductivity, q_eta, intrinsicViscosity, intrinsicViscosityConventional});
+        return data;
     }
 
     // returns volume occupied by atoms
@@ -204,11 +197,9 @@ public class MeterZENO2 implements IDataSource {
     public Tensor computePolarizability(Vector u, Vector v, Tensor w, double t) {
         Tensor polarizabilityTensor = new Tensor3D();
         polarizabilityTensor.Ev1v2(u, v);
-        polarizabilityTensor.TE(-1);
-        polarizabilityTensor.PE(w);
-        polarizabilityTensor.TE(12 * Math.PI * walker.boundingSphereRadius * t);
+        polarizabilityTensor.ME(w);
+        polarizabilityTensor.TE(-12 * Math.PI * walker.boundingSphereRadius * t);
 
-        // tensor should already be symmetric, but re-enforce it
         Tensor pt = new Tensor3D();
         pt.E(polarizabilityTensor);
         pt.transpose();
@@ -275,14 +266,6 @@ public class MeterZENO2 implements IDataSource {
     }
 
     double maxR;
-
-    @Override
-    public IData getData() {
-        resetBoundingSphere();
-        data.E(getAllData());
-        // Rh, meanPolarizability, intrinsicConductivity, practicalConductivity, q_eta, intrinsicViscosity, intrinsicViscosityConventional
-        return data;
-    }
 
     @Override
     public DataTag getTag() {
