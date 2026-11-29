@@ -19,6 +19,8 @@ import etomica.space3d.Vector3D;
 import etomica.units.dimensions.Null;
 import etomica.util.random.IRandom;
 
+import java.util.Arrays;
+
 /**
  * Computes various quantities that ZENO computes.
  * Follows a simplified formulation.
@@ -46,8 +48,10 @@ public class MeterZENO2 implements IDataSource {
     protected final DataDoubleArray.DataInfoDoubleArray dataInfo;
     protected final DataTag tag;
     protected WalkerExterior.Shape shape;
+    protected long numSteps;
+    protected double[] biasSum;
 
-    public MeterZENO2(Box box, IRandom random, double[] sigmaByType, boolean doEq21, WalkerExterior.Shape shape) {
+    public MeterZENO2(Box box, IRandom random, double[] sigmaByType, WalkerExterior.Shape shape) {
         this.box = box;
         this.random = random;
         BoundingSphereGenerator.BoundingSphere bs  = BoundingSphereGenerator.getBoundingSphere(box, sigmaByType, shape);
@@ -67,6 +71,7 @@ public class MeterZENO2 implements IDataSource {
         dataInfo.addTag(tag);
 
         this.shape = shape;
+        biasSum = new double[7];
     }
 
     public void resetBoundingSphere() {
@@ -105,6 +110,7 @@ public class MeterZENO2 implements IDataSource {
     }
 
     public void setNumWalks(long n) {
+        if (n%2 != 0 || n <= 0) throw new IllegalArgumentException("number of walks must be a positive even number");
         this.numWalks = n;
     }
 
@@ -129,32 +135,15 @@ public class MeterZENO2 implements IDataSource {
         wSum.PE(w);
     }
 
-    public IData getData() {
-        resetBoundingSphere();
-        if (chargeBinWidth > 0) {
-            computeCOM();
-            chargeConfs++;
-        }
-        double hits = 0;
-        uSum.E(0);
-        vSum.E(0);
-        wSum.E(0);
-        for(long walkNum = 0L; walkNum < this.numWalks; ++walkNum) {
-            WalkerExterior.WalkResult result = this.walker.walk();
-            if (result.hitObject) {
-                hits++;
-                this.recordHit(result.startPoint, result.endPoint);
-            }
-        }
-
-        double t = hits / (double)this.numWalks;
+    protected double[] computeEverything(long hits, long walks, Vector u, Vector v, Tensor w) {
+        double t = hits / (double)walks;
         double Rh = t * walker.boundingSphereRadius;
         Vector uAvg = new Vector3D();
-        uAvg.Ea1Tv1(1.0/hits, uSum);
+        uAvg.Ea1Tv1(1.0/hits, u);
         Vector vAvg = new Vector3D();
-        vAvg.Ea1Tv1(1.0/hits, vSum);
+        vAvg.Ea1Tv1(1.0/hits, v);
         Tensor wAvg = new Tensor3D();
-        wAvg.PEa1Tt1(1.0/hits, wSum);
+        wAvg.PEa1Tt1(1.0/hits, w);
 
         Tensor polarizabilityTensor = this.computePolarizability(uAvg, vAvg, wAvg, t);
         double q_eta = this.computePadeApproximant(polarizabilityTensor);
@@ -166,8 +155,67 @@ public class MeterZENO2 implements IDataSource {
         double practicalConductivity = meanPolarizability / this.box.getLeafList().size();
         // std product uncertainty
         double intrinsicViscosity = q_eta * intrinsicConductivity;
-        data.E(new double[]{Rh, meanPolarizability, intrinsicConductivity, practicalConductivity, q_eta, intrinsicViscosity, intrinsicViscosityConventional});
+        return new double[]{Rh, meanPolarizability, intrinsicConductivity, practicalConductivity, q_eta, intrinsicViscosity, intrinsicViscosityConventional};
+    }
+
+    public IData getData() {
+        resetBoundingSphere();
+        if (chargeBinWidth > 0) {
+            computeCOM();
+            chargeConfs++;
+        }
+        long hits = 0;
+        uSum.E(0);
+        vSum.E(0);
+        wSum.E(0);
+        long hits1 = 0;
+        Vector uSum2 = new Vector3D();
+        Vector vSum2 = new Vector3D();
+        Tensor wSum2 = new Tensor3D();
+        double[] everything1 = null, everything2 = null;
+        for(long walkNum = 0L; walkNum < this.numWalks; ++walkNum) {
+            WalkerExterior.WalkResult result = this.walker.walk();
+            if (result.hitObject) {
+                hits++;
+                this.recordHit(result.startPoint, result.endPoint);
+            }
+            if (2 * walkNum == numWalks) {
+                uSum2.E(uSum);
+                vSum2.E(vSum);
+                wSum2.E(wSum);
+                hits1 = hits;
+                everything1 = computeEverything(hits, walkNum, uSum2, vSum2, wSum2);
+            }
+        }
+        uSum2.ME(uSum);
+        vSum2.ME(vSum);
+        wSum2.ME(wSum);
+        uSum2.TE(-1);
+        vSum2.TE(-1);
+        wSum2.TE(-1);
+        everything2 = computeEverything(hits-hits1, numWalks/2, uSum2, vSum2, wSum2);
+        double[] everything = computeEverything(hits, numWalks, uSum, vSum, wSum);
+        data.E(everything);
+
+        for (int i=0; i<everything.length; i++) {
+            biasSum[i] += everything[i] - (everything1[i] + everything2[i]) / 2;
+        }
+
+        numSteps++;
         return data;
+    }
+
+    public void resetBias() {
+        numSteps = 0;
+        Arrays.fill(biasSum, 0);
+    }
+
+    public double[] getBias() {
+        double[] biasAvg = new double[biasSum.length];
+        for (int i=0; i<biasAvg.length; i++) {
+            biasAvg[i] = biasSum[i] / numSteps;
+        }
+        return biasAvg;
     }
 
     // returns volume occupied by atoms

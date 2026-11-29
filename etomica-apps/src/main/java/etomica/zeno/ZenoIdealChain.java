@@ -39,8 +39,8 @@ public class ZenoIdealChain {
         }
         else {
             params.numAtoms = 100;
-            params.steps = 100;
-            params.walks = 10000;
+            params.steps = 500;
+            params.walks = 2000;
             params.pForward = 0;
             params.pBack = 0;
         }
@@ -49,7 +49,6 @@ public class ZenoIdealChain {
         System.out.println("steps: "+params.steps);
         System.out.println("walks: "+params.walks);
         Simulation sim = new Simulation(Space3D.getInstance());
-//        sim.setRandom(new RandomMersenneTwister(5));
         AtomType type = AtomType.simpleFromSim(sim);
         ISpecies species = new SpeciesBuilder(sim.getSpace())
                 .addCount(type, params.numAtoms)
@@ -65,6 +64,10 @@ public class ZenoIdealChain {
         MCMoveIdealChain moveIdealChain = new MCMoveIdealChain(sim.box(), sim.getRandom(), params.pBack, params.pForward);
         integrator.getMoveManager().addMCMove(moveIdealChain);
 
+        ActivityIntegrate ai = new ActivityIntegrate(integrator,params.steps);
+//        sim.getController().runActivityBlocking(ai);
+//        integrator.getMoveManager().removeMCMove(moveIdealChain);
+
         MeterZENO meterZENO = new MeterZENO(sim.box(), sim.getRandom(), new double[]{1}, false, WalkerExterior.Shape.CUBE);
         meterZENO.setEigenvaluesForPade(true);
         meterZENO.setNumWalks(params.walks);
@@ -72,20 +75,20 @@ public class ZenoIdealChain {
         DataPumpListener pumpZENO = new DataPumpListener(meterZENO, accZENO);
         integrator.getEventManager().addListener(pumpZENO);
 
-        MeterZENO2 meterZENO2 = new MeterZENO2(sim.box(), sim.getRandom(), new double[]{1}, false, WalkerExterior.Shape.CUBE);
+        MeterZENO2 meterZENO2 = new MeterZENO2(sim.box(), sim.getRandom(), new double[]{1}, WalkerExterior.Shape.CUBE);
         meterZENO2.setNumWalks(params.walks);
         AccumulatorAverageFixed accZENO2 = new AccumulatorAverageFixed(1);
         DataPumpListener pumpZENO2 = new DataPumpListener(meterZENO2, accZENO2);
         integrator.getEventManager().addListener(pumpZENO2);
 
         if (false) {
-            ActivityIntegrate ai =new ActivityIntegrate(integrator);
+            ai =new ActivityIntegrate(integrator);
             sim.getController().addActivity(ai);
             SimulationGraphic simGraphic = new SimulationGraphic(sim, SimulationGraphic.TABBED_PANE, "ZENO");
             simGraphic.makeAndDisplayFrame();
             return;
         }
-        ActivityIntegrate ai =new ActivityIntegrate(integrator,params.steps);
+//        ActivityIntegrate ai =new ActivityIntegrate(integrator,params.steps);
         sim.getController().runActivityBlocking(ai);
 
         IData dataAvg = accZENO.getData(accZENO.AVERAGE);
@@ -99,11 +102,12 @@ public class ZenoIdealChain {
 
         dataAvg = accZENO2.getData(accZENO2.AVERAGE);
         dataErr = accZENO2.getData(accZENO2.ERROR);
+        double[] bias = meterZENO2.getBias();
         System.out.println("vectors");
-        System.out.println("Hydrodynamic radius: " + dataAvg.getValue(0)+" "+dataErr.getValue(0));
-        System.out.println("Practical conductivity: " + dataAvg.getValue(3)+" "+dataErr.getValue(3));
-        System.out.println("Shape factor (q): " + dataAvg.getValue(4)+" "+dataErr.getValue(4));
-        System.out.println("Practical viscosity: " + dataAvg.getValue(6)+" "+dataErr.getValue(6));
+        System.out.println("Hydrodynamic radius: " + dataAvg.getValue(0)+" "+dataErr.getValue(0)+" "+bias[0]);
+        System.out.println("Practical conductivity: " + dataAvg.getValue(3)+" "+dataErr.getValue(3)+" "+bias[3]);
+        System.out.println("Shape factor (q): " + dataAvg.getValue(4)+" "+dataErr.getValue(4)+" "+bias[4]);
+        System.out.println("Practical viscosity: " + dataAvg.getValue(6)+" "+dataErr.getValue(6)+" "+bias[6]);
         long t2 = System.nanoTime();
         System.out.println("time: " + (double)(t2 - t1) / (double)1.0E9F);
     }
