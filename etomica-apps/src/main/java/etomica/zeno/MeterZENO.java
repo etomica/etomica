@@ -249,13 +249,13 @@ public class MeterZENO implements IAction, IDataSource {
         double Rh = t * walker.boundingSphereRadius;
 //        System.out.println(t+" "+walker.boundingSphereRadius+" "+Rh);
 
-        Tensor polarizabililtyTensor = this.computePolarizability();
+        Tensor polarizabilityTensor = this.computePolarizability();
         Tensor polarizabililtyTensorJustW = this.computePolarizability(false);
 //        System.out.println("polarizability tensor\n" + polarizabililtyTensor);
-        double q_eta = doEq21 ? Double.NaN : this.computePadeApproximant(polarizabililtyTensor);
+        double q_eta = doEq21 ? Double.NaN : this.computePadeApproximant(polarizabilityTensor);
 //        System.out.println("q: "+q_eta+"\n");
         // ZENO assumes that error in q_eta is q_eta * 0.015
-        double meanPolarizability = polarizabililtyTensor.trace() / 3.0;
+        double meanPolarizability = polarizabilityTensor.trace() / 3.0;
         double meanPolarizabilityJustW = polarizabililtyTensorJustW.trace() / 3.0;
         double intrinsicViscosityConventional = q_eta * meanPolarizability / this.box.getLeafList().size();
         double intrinsicViscosityConventionalJustW = q_eta * meanPolarizabilityJustW / this.box.getLeafList().size();
@@ -469,7 +469,7 @@ public class MeterZENO implements IAction, IDataSource {
         double bsr = walker.boundingSphereRadius;
         if (bsr > maxR) {
             maxR = bsr;
-            System.out.println("=> "+maxR);
+//            System.out.println("=> "+maxR);
         }
         actionPerformed();
         double[] y = data.getData();
