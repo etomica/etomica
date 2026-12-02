@@ -39,7 +39,7 @@ public class MeterZENO implements IAction, IDataSource {
     protected long hits;
     protected long totalWalks, totalSteps;
     double[] sigmaByType;
-    protected boolean eigenvaluesForPade;
+    protected boolean eigenvaluesForPade=true;
 // --- charge distribution P(r) (Mansfield & Douglas 2002) ---
    // Each hit adds charge R/numWalks to the bin at its distance from the COM,
           // so each conformation contributes its own Rh, and the total over all bins
@@ -180,12 +180,13 @@ public class MeterZENO implements IAction, IDataSource {
         this.VMinus.PE(VMinusData);
 
         if (chargeBinWidth > 0) {
-         double r = Math.sqrt(endPoint.Mv1Squared(com));
-         int k = (int) (r / chargeBinWidth);
-         if (k >= chargeBins.length) chargeBins = java.util.Arrays.copyOf(chargeBins, k + 1);
-         chargeBins[k] += boundingSphereRadius / numWalks;
+            double r = Math.sqrt(endPoint.Mv1Squared(com));
+            int k = (int) (r / chargeBinWidth);
+            if (k >= chargeBins.length) chargeBins = java.util.Arrays.copyOf(chargeBins, k + 1);
+            chargeBins[k] += boundingSphereRadius / numWalks;
+        }
     }
-}
+
     protected void recordMiss() {
     }
 
