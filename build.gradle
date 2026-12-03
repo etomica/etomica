@@ -4,11 +4,6 @@ plugins {
 
 apply plugin: 'eclipse'
 
-wrapper {
-    gradleVersion = '9.9.2'
-    distributionType = Wrapper.DistributionType.BIN
-}
-
 tasks.withType(JavaCompile) {
     options.fork = true
 }
