@@ -6,15 +6,22 @@ package etomica.modules.glass;
 import etomica.action.activity.ActivityIntegrate;
 import etomica.data.*;
 import etomica.data.meter.*;
+import etomica.data.types.DataDouble;
 import etomica.data.types.DataFunction;
 import etomica.data.types.DataGroup;
+import etomica.data.types.DataTensor;
 import etomica.integrator.IntegratorHard;
 import etomica.integrator.IntegratorListenerAction;
 import etomica.integrator.IntegratorVelocityVerlet;
+import etomica.units.dimensions.Null;
 import etomica.util.ParseArgs;
+import etomica.util.Statefull;
 
-import java.io.FileWriter;
-import java.io.IOException;
+import java.io.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * This class normally consists of 3 stages:
@@ -40,25 +47,23 @@ import java.io.IOException;
 public class TransportCoefficients {
 
     public static void main(String[] args) {
-        long time0eq = System.nanoTime();
         double startTime = System.nanoTime()/1e9;
         SimParams params = new SimParams();
         if (args.length > 0) {
             ParseArgs.doParseArgs(params, args);
         } else {
+            params.numStepsIsothermal = 0;
             params.doSwap = true;
             params.potential = SimGlass.PotentialChoice.HS;
-            params.nA = 100;
-            params.nB = 100;
-            params.density =  0.5; // 2D params.density = 0.509733; //3D  = 0.69099;
+            params.nA = 20;
+            params.nB = 20;
+            params.density = 0.2;
             params.D = 3;
             params.temperature = 1.0;
-            params.numStepsEqIsothermal = 10000;
-            params.numStepsIsothermal = 0;
-            params.numSteps = 100000;
+            params.numStepsEqIsothermal = 100000;
+            params.numSteps = 1000000;
             params.rcLJ = 2.5;
             params.tStep = 0.01;
-            params.numStepsIsothermal = 0;
         }
         if (params.nB==0) params.doSwap = false;
 
@@ -97,7 +102,48 @@ public class TransportCoefficients {
 
         long blocksize = params.numSteps / 100;
 
+        GlassProd.StepsState stepsState = new GlassProd.StepsState();
+        GlassProd.StepsState savedSteps = new GlassProd.StepsState();
+        int savedStage = 0; // last stage from previous run.  0 means no previous run
+        // we need to know how far we got before reading glass.state so that we know what objects to try to read
+        boolean haveSavedState = new File("glass.steps").exists();
+        long totalDesiredSteps = params.numSteps;
+        if (haveSavedState) {
+            try {
+                BufferedReader br = new BufferedReader(new FileReader("glass.steps"));
+                savedSteps.restoreState(br);
+                br.close();
+            } catch (IOException ex) {
+                throw new RuntimeException(ex);
+            }
+            if (savedSteps.numStepsEqIsothermal > 0) savedStage = 1; // eq ran
+            if (savedSteps.numStepsIsothermal > 0) savedStage = 2;   // nvt ran
+            if (savedSteps.numSteps > 0) savedStage = 3;             // production ran
+            stepsState.numStepsEqIsothermal = savedSteps.numStepsEqIsothermal;
+            stepsState.numStepsIsothermal = savedSteps.numStepsIsothermal;
+            stepsState.numSteps = savedSteps.numSteps;
+            params.numStepsEqIsothermal -= savedSteps.numStepsEqIsothermal;
+            params.numStepsIsothermal -= savedSteps.numStepsIsothermal;
+            params.numSteps -= savedSteps.numSteps;
+            // stepsState now holds how many steps have finished, params holds how many more steps are needed
+        }
+        List<Statefull> objects = new ArrayList<>();
+        objects.add(sim.box);
+        objects.add(sim.integrator);
+        boolean skipReset = false;
+        if (params.numStepsEqIsothermal > 0 && haveSavedState && savedStage == 1) {
+            // we have a restore file and we need to do isothermal equilibration
+            // we should restore and then continue equilibrating isothermally
+            restoreObjects(objects);
+            System.out.println("Continuing equilibration after " + sim.integrator.getStepCount() + " steps");
+            // find neighbors with new config
+            // reset collision times (for hard) or compute forces (for soft)
+            sim.integrator.postRestore();
+            skipReset = true; // allow integrator to retain its step count
+        }
+
         //Equilibration
+        long time0eq = System.nanoTime();
         double temperature0 = Math.max(params.temperatureMelt, params.temperature);
         if (temperature0 > params.temperature) System.out.println("Equilibrating at T=" + temperature0);
         sim.integrator.setIsothermal(true);
@@ -105,7 +151,7 @@ public class TransportCoefficients {
         sim.integrator.setTemperature(temperature0);
         // Equilibrate isothermally
         double maxTime = params.maxWalltime - (System.nanoTime()/1e9 - startTime);
-        sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, params.numStepsEqIsothermal, false, maxTime));
+        sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, params.numStepsEqIsothermal, false, maxTime, skipReset));
         if (System.nanoTime()/1e9 - startTime >= params.maxWalltime) {
             // we've reached our time limit.  disable the rest of the sim.
             params.numSteps = params.numStepsIsothermal = 0;
@@ -113,40 +159,77 @@ public class TransportCoefficients {
             System.out.println(sim.integrator.getStepCount()+" steps of isothermal equilibration finished before time limit");
         }
 
+        long time1eq = System.nanoTime();
+        // if we actually ran eq, then update the with # of steps we've finished
+        if (params.numStepsEqIsothermal>0) stepsState.numStepsEqIsothermal = sim.integrator.getStepCount();
+
+        if (params.numStepsIsothermal + params.numSteps == 0) {
+            // we're done!
+            saveObjects(stepsState, objects);
+
+            System.out.printf("\nisothermal equilibration time: %3.2f s\n", (time1eq-time0eq)/1e9);
+            return;
+        }
+
+        skipReset = false;
+        if (params.numStepsEqIsothermal == 0 && haveSavedState && savedStage == 1) {
+            // we have a restore file, we did not do any isothermal equilibration, but we need to do isothermal
+            // collection of total energy
+            // we should restore and then collect total energy
+            // we did not start collecting E, so we need to restore before we add accE to our objects
+            restoreObjects(objects);
+            System.out.println("Running NVT after " + sim.integrator.getStepCount() + " equilibration steps");
+            // find neighbors with new config
+            // reset collision times (for hard) or compute forces (for soft)
+            sim.integrator.postRestore();
+        }
+
         AccumulatorAverageFixed accE = new AccumulatorAverageFixed(1);
         MeterEnergyFromIntegrator meterE = new MeterEnergyFromIntegrator(sim.integrator);
         DataPumpListener pumpE = new DataPumpListener(meterE, accE, 10);
         if (sim.potentialChoice != SimGlass.PotentialChoice.HS) {
             sim.integrator.getEventManager().addListener(pumpE);
+            // add now to read from glass.state
+            objects.add(accE);
+        }
+        if (params.numStepsEqIsothermal == 0 && params.numStepsIsothermal > 0 && haveSavedState && savedStage == 2) {
+            // we have a restore file, we previously did isothermal collection of total E and need to continue that
+            // we should restore and then collect total energy
+            restoreObjects(objects);
+            System.out.println("Continuing NVT stage after " + sim.integrator.getStepCount() + " steps");
+            // find neighbors with new config
+            // reset collision times (for hard) or compute forces (for soft)
+            sim.integrator.postRestore();
+            skipReset = true;
         }
 
-
-        if (sim.potentialChoice != SimGlass.PotentialChoice.HS) {
-            if (temperature0 == params.temperature) {
-                // Now collect average total energy (stage 2).
-                maxTime = params.maxWalltime - (System.nanoTime()/1e9 - startTime);
-                sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, params.numStepsIsothermal, false, maxTime));
-                if (System.nanoTime()/1e9 - startTime >= params.maxWalltime) {
-                    // we've reached our time limit.  disable the rest of the sim.
-                    params.numSteps = 0;
-                    // and set our nvt steps to what we were able to actually run
-                    System.out.println(sim.integrator.getStepCount()+" steps of isothermal finished before time limit");
-                }
+        if (temperature0 == params.temperature) {
+            // Now collect average total energy (stage 2).
+            maxTime = params.maxWalltime - (System.nanoTime()/1e9 - startTime);
+            sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, params.numStepsIsothermal, false, maxTime, skipReset));
+            if (System.nanoTime()/1e9 - startTime >= params.maxWalltime) {
+                // we've reached our time limit.  disable the rest of the sim.
+                params.numSteps = 0;
+                // and set our nvt steps to what we were able to actually run
+                System.out.println(sim.integrator.getStepCount()+" steps of isothermal finished before time limit");
             }
-            else {
-                // Don't be trying to save/restore into here.
-                // Just do a run at a high T, and then another at the T you want.
+            if (params.numStepsIsothermal>0) stepsState.numStepsIsothermal = sim.integrator.getStepCount();
+        }
+        else {
+            // Don't be trying to save/restore into here.
+            // Just do a run at a high T, and then another at the T you want.
 
-                // first stage was at higher temperature to ensure crystal melted
-                // now we need a second stage at the temperature we actually want
-                System.out.println("Equilibrating at T=" + params.temperature);
-                sim.integrator.setTemperature(params.temperature);
-                sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, params.numStepsEqIsothermal));
-                accE.reset();
+            // first stage was at higher temperature to ensure crystal melted
+            // now we need a second stage at the temperature we actually want
+            System.out.println("Equilibrating at T=" + params.temperature);
+            sim.integrator.setTemperature(params.temperature);
+            sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, params.numStepsEqIsothermal));
+            stepsState.numStepsEqIsothermal += params.numStepsEqIsothermal;
+            accE.reset();
 
-                // Assume isothermal equilibration.  Now collect average total energy.
-                sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, params.numStepsIsothermal));
-            }
+            // Assume isothermal equilibration.  Now collect average total energy.
+            sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, params.numStepsIsothermal));
+            stepsState.numStepsEqIsothermal += params.numStepsIsothermal;
         }
 
         long time2eq = System.nanoTime();
@@ -154,7 +237,22 @@ public class TransportCoefficients {
             // only for this sim, swapMove not saved/restored (has no state, only tracker has state)
             System.out.println("swap acceptance: "+sim.swapMove.getTracker().acceptanceProbability());
         }
-        System.out.printf("equilibration time: %3.2f min\n", (time2eq-time0eq)/1e9/60.);
+        System.out.printf("\nequilibration time: %3.2f s\n", (time2eq-time0eq)/1e9);
+        if (params.numSteps == 0) {
+            saveObjects(stepsState, objects);
+
+            return;
+        }
+
+        if (params.numStepsEqIsothermal == 0 && params.numStepsIsothermal == 0 && haveSavedState && savedStage < 3) {
+            // we have a restore file, we need to do production, but have never done production before.
+            // we need to restore here before setting up our data collection
+            restoreObjects(objects);
+            System.out.println("Running production after continuing from previous eq sim");
+            // find neighbors with new config
+            // reset collision times (for hard) or compute forces (for soft)
+            sim.integrator.postRestore();
+        }
 
         if (sim.potentialChoice != SimGlass.PotentialChoice.HS) {
             // Try to use the average total energy from the 2nd half of equilibration
@@ -194,7 +292,6 @@ public class TransportCoefficients {
         meterRdfA.getXDataSource().setXMax(1.5);
         meterRdfA.setBox(sim.box);
 
-
         //RDF-B
         final MeterRDF meterRdfB = new MeterRDF(sim.getSpace());
         IntegratorListenerAction rdfMeterListenerB = new IntegratorListenerAction(meterRdfB);
@@ -203,7 +300,6 @@ public class TransportCoefficients {
         meterRdfB.setAtomType(sim.speciesB.getLeafType());
         meterRdfB.getXDataSource().setXMax(sim.sigmaB * 1.5);
         meterRdfB.setBox(sim.box);
-
 
         //RDF-AB
         final MeterRDF meterRdf = new MeterRDF(sim.getSpace());
@@ -218,7 +314,6 @@ public class TransportCoefficients {
         }
         meterRdf.getXDataSource().setXMax(sigmaAB * 1.5);
         meterRdf.setBox(sim.box);
-
 
         //P
         IDataSource pTensorMeter;
@@ -238,6 +333,36 @@ public class TransportCoefficients {
 
         DataPumpListener pTensorAccumViscPump = new DataPumpListener(pTensorMeter, pTensorFork, dn);
 
+        AccumulatorAverageFixed gTensorAccumulator = null;
+        if (params.potential != SimGlass.PotentialChoice.HS) {
+            gTensorAccumulator = new AccumulatorAverageFixed(blocksize);
+            DataProcessor dpSquared = new DataProcessor() {
+                final DataDouble data = new DataDouble();
+
+                @Override
+                protected IData processData(IData inputData) {
+                    data.x = 0;
+                    int n = 0;
+                    for (int i = 0; i < params.D; i++) {
+                        for (int j = i + 1; j < params.D; j++) {
+                            double c = ((DataTensor) inputData).x.component(i, j);
+                            data.x += c * c;
+                            n++;
+                        }
+                    }
+                    data.x /= n;
+                    return data;
+                }
+
+                @Override
+                protected IDataInfo processDataInfo(IDataInfo inputDataInfo) {
+                    dataInfo = new DataDouble.DataInfoDouble("G", Null.DIMENSION);
+                    return dataInfo;
+                }
+            };
+            pTensorFork.addDataSink(dpSquared);
+            dpSquared.setDataSink(gTensorAccumulator);
+        }
 
         sim.integrator.getEventManager().addListener(pTensorAccumViscPump);
 
@@ -266,12 +391,9 @@ public class TransportCoefficients {
             sim.integrator.getEventManager().addListener(tPump);
         }
 
-
          //MSD
         ConfigurationStorage configStorageMSD = new ConfigurationStorage(sim.box, ConfigurationStorage.StorageType.MSD);
         configStorageMSD.setEnabled(true);
-        ConfigurationStorage configStorageMSD3 = new ConfigurationStorage(sim.box, ConfigurationStorage.StorageType.MSD, 60, 3);
-        configStorageMSD3.setEnabled(true);
         DataSourceMSD meterMSD = new DataSourceMSD(configStorageMSD);
         configStorageMSD.addListener(meterMSD);
 
@@ -280,29 +402,39 @@ public class TransportCoefficients {
         DataSourceMSD meterMSDB = new DataSourceMSD(configStorageMSD, sim.speciesB.getLeafType());
         if (params.nB > 0) configStorageMSD.addListener(meterMSDB);
 
-        AtomStressSource stressSource;
-        if (sim.potentialChoice == SimGlass.PotentialChoice.HS) {
-            AtomHardStressCollector ahsc = new AtomHardStressCollector(sim.integrator);
-            ((IntegratorHard) sim.integrator).addCollisionListener(ahsc);
-            stressSource = ahsc;
-        } else {
-            stressSource = new PotentialCallbackAtomStress(sim.box);
-        }
-        int[][] normalComps = new int[sim.getSpace().getD()][2];
-        for (int i = 0; i < normalComps.length; i++) {
-            normalComps[i][0] = normalComps[i][1] = i;
-        }
-
-        sim.integrator.getEventManager().addListener(configStorageMSD3);
         sim.integrator.getEventManager().addListener(configStorageMSD);
 
+        skipReset = false;
+        if (params.numStepsEqIsothermal == 0 && params.numStepsIsothermal == 0 && haveSavedState && savedStage == 3) {
+            // we started a production run previously
+            restoreObjects(objects);
+            System.out.println("Continuing production after " + sim.integrator.getStepCount() + " steps");
+            // find neighbors with new config
+            // reset collision times (for hard) or compute forces (for soft)
+            sim.integrator.postRestore();
+            skipReset = true;
+        }
 
-        //Production ...
+
+        //Run
         long time0 = System.nanoTime();
         maxTime = params.maxWalltime - (System.nanoTime()/1e9 - startTime);
-        sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, params.numSteps, false, maxTime));
-        params.numSteps = sim.integrator.getStepCount();
-        System.out.println(params.numSteps+" steps of production finished before time limit");
+        sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, params.numSteps, false, maxTime, skipReset));
+        boolean allDone = sim.integrator.getStepCount() == totalDesiredSteps;
+        if (!allDone) {
+            // we've reached our time limit
+            // set our production steps to what we were able to actually run
+            params.numSteps = sim.integrator.getStepCount();
+            System.out.println(params.numSteps+" steps of production finished before time limit");
+        }
+        if (params.numSteps>0) stepsState.numSteps = sim.integrator.getStepCount();
+        if (allDone) {
+            // once we do the steps we wanted to, delete glass.state since we cannot continue anymore
+            deleteSavedObjects();
+        }
+        else {
+            saveObjects(stepsState, objects);
+        }
 
         //Pressure
         DataGroup dataP = (DataGroup) pAccumulator.getData();
@@ -431,4 +563,71 @@ public class TransportCoefficients {
         fw.close();
     }
 
+    public static void writeDataToFile(double[][] data, String filename) throws IOException {
+        FileWriter fw = new FileWriter(filename);
+        for (int i = 0; i < data.length; i++) {
+            for (int j=0; j<data[i].length; j++) {
+                double y = data[i][j];
+                fw.write(String.format("% 8.5f ", y));
+            }
+            fw.write("\n");
+        }
+        fw.close();
+    }
+
+    public static class StepsState implements Statefull {
+        public long numStepsEqIsothermal;
+        public long numStepsIsothermal;
+        public long numSteps;
+
+        @Override
+        public void saveState(Writer fw) throws IOException {
+            fw.write(numStepsEqIsothermal+" "+numStepsIsothermal+" "+numSteps+"\n");
+        }
+
+        @Override
+        public void restoreState(BufferedReader br) throws IOException {
+            String[] bits = br.readLine().split(" ");
+            numStepsEqIsothermal = Long.parseLong(bits[0]);
+            numStepsIsothermal = Long.parseLong(bits[1]);
+            numSteps = Long.parseLong(bits[2]);
+        }
+    }
+
+    public static void saveObjects(GlassProd.StepsState steps, List<Statefull> objects) {
+        try {
+            FileWriter fw = new FileWriter("glass.steps");
+            steps.saveState(fw);
+            fw.close();
+            fw = new FileWriter("glass.state");
+            for (Statefull s : objects) {
+                if (s!=null) s.saveState(fw);
+            }
+            fw.close();
+        }
+        catch (IOException ex) {
+            throw new RuntimeException(ex);
+        }
+    }
+
+    public static void restoreObjects(List<Statefull> objects) {
+        try {
+            BufferedReader br = new BufferedReader(new FileReader("glass.state"));
+            for (Statefull s : objects) {
+                if (s!=null) s.restoreState(br);
+            }
+            br.close();
+        } catch (IOException ex) {
+            throw new RuntimeException(ex);
+        }
+    }
+
+    public static void deleteSavedObjects() {
+        try {
+            Files.deleteIfExists(Path.of("glass.state"));
+        }
+        catch (IOException ex) {
+            throw new RuntimeException(ex);
+        }
+    }
 }
