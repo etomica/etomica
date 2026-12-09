@@ -49,12 +49,12 @@ public class SimLJPropsCij extends Simulation {
     public SpeciesGeneral species;
     public P2SoftSphericalTruncated potential;
 
-    public SimLJPropsCij(Space _space, int N, double rho0, double T, double rc, double dt, boolean isSeed, Thermostat thermostat, double gamma) {
+    public SimLJPropsCij(Space _space, int N, double rho, double T, double rc, double dt, boolean isSeed, Thermostat thermostat, double gamma) {
         super(_space);
         if (isSeed) setRandom(new RandomMersenneTwister(1)); // random seed
         species = SpeciesGeneral.monatomic(space, AtomType.simpleFromSim(this), true);
         addSpecies(species);
-        double L = Math.pow(4.0 / rho0, 1.0 / 3.0);
+        double L = Math.pow(4.0 / rho, 1.0 / 3.0);
         int nc = (int) Math.round(Math.pow(N / 4.0, 1.0 / 3.0));
         boundary = new BoundaryRectangularPeriodic(space, nc * L);
         box = this.makeBox(boundary);
@@ -107,7 +107,7 @@ public class SimLJPropsCij extends Simulation {
         ParseArgs.doParseArgs(params, args);
         boolean isGraphic = params.isGraphic;
         boolean isSeed = params.isSeed;
-        double rho0 = params.rho0;
+        double rho = params.rho;
         long steps = params.steps;
         long stepsEq = params.steps / 10;
         long stepsShort = params.steps / 10;
@@ -127,9 +127,8 @@ public class SimLJPropsCij extends Simulation {
         elasticParams[0] = gV;
         elasticParams[1] = gVV;
 
-        final SimLJPropsCij sim = new SimLJPropsCij(Space.getInstance(3), N, rho0, T, rc, dt, isSeed, thermostat, gamma);
+        final SimLJPropsCij sim = new SimLJPropsCij(Space.getInstance(3), N, rho, T, rc, dt, isSeed, thermostat, gamma);
         double V = sim.box.getBoundary().volume();
-        double rho = N / V;
 
         //Ulat
         sim.integrator.reset();//uLat
@@ -192,8 +191,6 @@ public class SimLJPropsCij extends Simulation {
 
         MeterSolidHMALJ meterElastic = new MeterSolidHMALJ(sim.getSpace(), sim.potentialMaster, sim.coordinateDefinition, elasticParams, T);
 
-        //Equilibration
-        sim.initialize(stepsEq);
 
         int numBlocks = 100;
         int interval = 10;
@@ -201,12 +198,15 @@ public class SimLJPropsCij extends Simulation {
         if (blockSize == 0) blockSize = 1;
         System.out.println("block size " + blockSize + "  interval " + interval);
 
+        //Equilibration
+        sim.initialize(stepsEq);
+        System.out.println("Done with " + stepsEq + " steps of equilibration.");
         AccumulatorAverageCovariance accumulatorElastic = new AccumulatorAverageCovariance(blockSize);
         DataPumpListener pumpElastic = new DataPumpListener(meterElastic, accumulatorElastic, interval);
         sim.integrator.getEventManager().addListener(pumpElastic);
 
-        System.out.println("Short sim for Covariance  " + stepsShort + " steps");
         sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, stepsShort));
+        System.out.println("Done with " + stepsShort + " steps of short sim for Covariance.");
 
         IData dataElasticAvg0 = accumulatorElastic.getData(accumulatorElastic.AVERAGE);
         IData dataElasticErr0 = accumulatorElastic.getData(accumulatorElastic.ERROR);
@@ -247,35 +247,88 @@ public class SimLJPropsCij extends Simulation {
 
         /** Second Derivatives*/
         int nd = dataElasticAvg.getLength();
-        double varUc   = dataElasticCov.getValue(0 * nd + 0) * N * N;
-        double varUm   = dataElasticCov.getValue(1 * nd + 1) * N * N;
-        double varPc   = dataElasticCov.getValue(2 * nd + 2);
-        double varPm   = dataElasticCov.getValue(3 * nd + 3);
-        double covUcPc = dataElasticCov.getValue(0 * nd + 2) * N;
-        double covUmPm = dataElasticCov.getValue(1 * nd + 3) * N;
+        double Cvc = dataElasticAvg.getValue(4) - dataElasticAvg.getValue(0) * dataElasticAvg.getValue(0) / T2;
+        double Cvm = dataElasticAvg.getValue(5) - dataElasticAvg.getValue(1) * dataElasticAvg.getValue(1) / T2;
+        double Bc = dataElasticAvg.getValue(6) + dataElasticAvg.getValue(2) * dataElasticAvg.getValue(2) * V / T;
+        double Bm = dataElasticAvg.getValue(7) + dataElasticAvg.getValue(3) * dataElasticAvg.getValue(3) * V / T;
+        double Gc = dataElasticAvg.getValue(8) - dataElasticAvg.getValue(0) * dataElasticAvg.getValue(2) / T2;
+        double Gm = dataElasticAvg.getValue(9) - dataElasticAvg.getValue(1) * dataElasticAvg.getValue(3) / T2;
 
-        double Cvc = varUc / T2 / N;
-        double Cvm = dataElasticAvg.getValue(4) + varUm / T2 / N;
+        //Errors in 2nd derivatives
+        //errCvc
+        double avgy = dataElasticAvg.getValue(0) / T;
+        double vary = dataElasticErr.getValue(0) * dataElasticErr.getValue(0) / T2;
+        double varx = dataElasticErr.getValue(4) * dataElasticErr.getValue(4);
+        double corxy = dataElasticCov.getValue(0 * nd + 4) / Math.sqrt(dataElasticCov.getValue(0 * nd + 0) * dataElasticCov.getValue(4 * nd + 4));
+        double errCvc2 = varx + 4 * avgy * avgy * vary - 4 * avgy * dataElasticErr.getValue(0) * dataElasticErr.getValue(4) * corxy;
 
-        double Bc = dataElasticAvg.getValue(5) - V / T * varPc;
-        double Bm = dataElasticAvg.getValue(6) - V / T * varPm;
+        //errCvm
+        avgy = dataElasticAvg.getValue(1) / T;
+        vary = dataElasticErr.getValue(1) * dataElasticErr.getValue(1) / T2;
+        varx = dataElasticErr.getValue(5) * dataElasticErr.getValue(5);
+        corxy = dataElasticCov.getValue(1 * nd + 5) / Math.sqrt(dataElasticCov.getValue(1 * nd + 1) * dataElasticCov.getValue(5 * nd + 5));
+        double errCvm2 = varx + 4 * avgy * avgy * vary - 4 * avgy * dataElasticErr.getValue(1) / T * dataElasticErr.getValue(5) * corxy;
 
-        double Gc = rho + covUcPc / T2;
-        double Gm = dataElasticAvg.getValue(7) + covUmPm / T2;
+        //errBc
+        avgy = dataElasticAvg.getValue(2) * Math.sqrt(V / T);
+        vary = dataElasticErr.getValue(2) * dataElasticErr.getValue(2) * V / T;
+        varx = dataElasticErr.getValue(6) * dataElasticErr.getValue(6);
+        corxy = dataElasticCov.getValue(2 * nd + 6) / Math.sqrt(dataElasticCov.getValue(2 * nd + 2) * dataElasticCov.getValue(6 * nd + 6));
+        double errBc2 = varx + 4 * avgy * avgy * vary - 4 * avgy * Math.sqrt(V / T) * dataElasticErr.getValue(2) * dataElasticErr.getValue(6) * corxy;
+
+        //errBm
+        avgy = dataElasticAvg.getValue(3) * Math.sqrt(V / T);
+        vary = dataElasticErr.getValue(3) * dataElasticErr.getValue(3) * V / T;
+        varx = dataElasticErr.getValue(7) * dataElasticErr.getValue(7);
+        corxy = dataElasticCov.getValue(3 * nd + 7) / Math.sqrt(dataElasticCov.getValue(3 * nd + 3) * dataElasticCov.getValue(7 * nd + 7));
+        double errBm2 = varx + 4 * avgy * avgy * vary - 4 * avgy * Math.sqrt(V / T) * dataElasticErr.getValue(3) * dataElasticErr.getValue(7) * corxy;
+
+        //errGc
+        // G = x - yz
+        // x = U*P
+        // y=U
+        // z=P
+        //x: 8
+        //y: 0
+        //z: 2
+        double avgz = dataElasticAvg.getValue(2);
+        double varz = dataElasticErr.getValue(2) * dataElasticErr.getValue(2);
+        avgy = dataElasticAvg.getValue(0) / T;
+        vary = dataElasticErr.getValue(0) * dataElasticErr.getValue(0) / T2;
+        varx = dataElasticErr.getValue(8) * dataElasticErr.getValue(8);
+        corxy = dataElasticCov.getValue(8 * nd + 0) / Math.sqrt(dataElasticCov.getValue(8 * nd + 8) * dataElasticCov.getValue(0 * nd + 0));
+        double corxz = dataElasticCov.getValue(2 * nd + 0) / Math.sqrt(dataElasticCov.getValue(2 * nd + 2) * dataElasticCov.getValue(0 * nd + 0));
+        double coryz = dataElasticCov.getValue(0 * nd + 2) / Math.sqrt(dataElasticCov.getValue(0 * nd + 0) * dataElasticCov.getValue(2 * nd + 2));
+        double errGc2 = varx + avgz * avgz * vary + avgy * avgy * varz - 2 * avgz * Math.sqrt(varx * vary) * corxy
+                - 2 * avgy * Math.sqrt(varx * varz) * corxz + 2 * avgy * avgz * Math.sqrt(vary * varz) * coryz;
+
+        //Gm
+        avgz = dataElasticAvg.getValue(3);
+        varz = dataElasticErr.getValue(3) * dataElasticErr.getValue(3);
+        avgy = dataElasticAvg.getValue(1) / T;
+        vary = dataElasticErr.getValue(1) * dataElasticErr.getValue(1) / T2;
+        varx = dataElasticErr.getValue(9) * dataElasticErr.getValue(9);
+        corxy = dataElasticCov.getValue(9 * nd + 1) / Math.sqrt(dataElasticCov.getValue(9 * nd + 9) * dataElasticCov.getValue(1 * nd + 1));
+        corxz = dataElasticCov.getValue(3 * nd + 1) / Math.sqrt(dataElasticCov.getValue(3 * nd + 3) * dataElasticCov.getValue(1 * nd + 1));
+        coryz = dataElasticCov.getValue(1 * nd + 3) / Math.sqrt(dataElasticCov.getValue(1 * nd + 1) * dataElasticCov.getValue(3 * nd + 3));
+        double errGm2 = varx + avgz * avgz * vary + avgy * avgy * varz - 2 * avgz * Math.sqrt(varx * vary) * corxy
+                - 2 * avgy * Math.sqrt(varx * varz) * corxz + 2 * avgy * avgz * Math.sqrt(vary * varz) * coryz;
+
+
 
         System.out.println("\n++++ First Derivatives ++++");
-        System.out.println("Uc " + Uc + " " + errUc + "   cor " + corUc);
-        System.out.println("Um " + Um + " " + errUm + "   cor " + corUm);
+        System.out.println("Uc " + Uc/N + " " + errUc/N + "   cor " + corUc);
+        System.out.println("Um " + Um/N + " " + errUm/N + "   cor " + corUm);
         System.out.println("Pc " + Pc + " " + errPc + "   cor " + corPc);
         System.out.println("Pm " + Pm + " " + errPm + "   cor " + corPm);
 
         System.out.println("\n ++++ Second Derivatives ++++");
-        System.out.println("Cvc " + Cvc);
-        System.out.println("Cvm " + Cvm);
-        System.out.println("Bc  " + Bc);
-        System.out.println("Bm  " + Bm);
-        System.out.println("Gc  " + Gc);
-        System.out.println("Gm  " + Gm);
+        System.out.println("Cvc " + Cvc/N + " " + Math.sqrt(errCvc2)/N);
+        System.out.println("Cvm " + Cvm/N + " " + Math.sqrt(errCvm2)/N);
+        System.out.println("Bc  " + Bc + " " + Math.sqrt(errBc2));
+        System.out.println("Bm  " + Bm + " " + Math.sqrt(errBm2));
+        System.out.println("Gc  " + Gc + " " + Math.sqrt(errGc2));
+        System.out.println("Gm  " + Gm + " " + Math.sqrt(errGm2));
 
         long endTime = System.currentTimeMillis();
         System.out.println("\nTime (min)  " + (endTime - startTime) / 1000.0/60.0);
@@ -289,14 +342,14 @@ public class SimLJPropsCij extends Simulation {
     public static class SimOverlapParam extends ParameterBase {
         public double dt = 0.005;
         public int N = 500;
-        public double rho0 = 1.0;
+        public double rho = 500 / (500*(1-0.0015));
         public double T = 0.5;
         public double rc = 3.0;
-        public long steps = 10000;
+        public long steps = 1000000;
         public double gV = 3.094707617816900;
         public double gVV = -0.199514733065326;
         public boolean isGraphic = false;
-        public boolean isSeed = !true;
+        public boolean isSeed = false;
         public Thermostat thermostat = Thermostat.langevin;
         public double gamma = 10;
     }

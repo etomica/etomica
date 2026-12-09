@@ -39,7 +39,7 @@ public class MeterSolidHMAFD implements IDataSource {
     protected double U_0;
 
     public MeterSolidHMAFD(Space space, PotentialMasterList potentialMaster0, PotentialMasterList potentialMasterP, PotentialMasterList potentialMasterM, CoordinateDefinition coordinateDefinition, double T, double[] elasticParams, double dbeta, double deV) {
-        int nData = 8;
+        int nData = 10;
         this.space = space;
         this.coordinateDefinition = coordinateDefinition;
         this.potentialMaster0 = potentialMaster0;
@@ -109,24 +109,27 @@ public class MeterSolidHMAFD implements IDataSource {
         double[] dbUdbm = dbUdbm();
         double[] dUdeVc = dUdeVc();
         double[] dUdeVm = dUdeVm();
-
+        double T2 = T * T;
         //U
-        x[0] = U_0 / N - uShift;
-        x[1] = 3.0 * (N - 1.0) / 2.0 / N / beta  + dbUdbm[0] / N - uShift;
+        x[0] = U_0 - uShift;
+        x[1] = 3.0 * (N - 1.0) / 2.0 / beta  + dbUdbm[0] - uShift;
 
         //P
         x[2] = rho * T - dUdeVc[0] / V - pShift;
-        x[3] = 3.0 * (N - 1.0) / V * gV * T - dUdeVm[0] / V + T / V  - pShift;
+        double Pm = 3.0 * (N - 1.0) / V * gV * T - dUdeVm[0] / V + T / V;
+        x[3] = Pm  - pShift;
 
         //Cv
-        x[4] = 3.0 / 2.0 * (N - 1.0) / N - dbUdbm[1] / N / T / T;
+        x[4] = x[0] * x[0] / T2;
+        x[5] = 3.0 / 2.0 * (N - 1.0) - dbUdbm[1] / T / T + x[1] * x[1] /  T2;
 
         //B
-        x[5] = dUdeVc[1] / V + rho * T;
-        x[6] = dUdeVm[1] / V - 3.0 * (N - 1.0) / V * T * gVV  + T / V;
+        x[6] = dUdeVc[1] / V + rho * T - x[2] * x[2] * V / T;
+        x[7] = dUdeVm[1] / V - 3.0 * (N - 1.0) / V * T * gVV  - x[3] * x[3] * V / T + T / V;
 
         // G
-        x[7] = dUdeVm[2] / V / T;
+        x[8] = rho + x[0] * x[2] / T2;
+        x[9] = dUdeVm[2] / V / T + x[1] * x[3] / T2  + Pm / T;
 
         return data;
     }

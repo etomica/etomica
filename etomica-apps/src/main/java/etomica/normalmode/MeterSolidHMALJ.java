@@ -40,7 +40,7 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
     protected double Fr , Fdr , rHr , drHdr, rHdr;
     protected int N;
     public MeterSolidHMALJ(Space space, PotentialCompute potentialCompute, CoordinateDefinition coordinateDefinition, double[] elasticParams, double T) {
-        int nData = 8;
+        int nData = 10;
         this.coordinateDefinition = coordinateDefinition;
         tag = new DataTag();
         this.potentialMaster = potentialCompute;
@@ -124,24 +124,26 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
         double V = box.getBoundary().volume();
         int N = box.getMoleculeList().size();
         double rho = N / V;
-
+        double T2 = T * T;
         //U
-        x[0] = U / N - uShift;
-        x[1] = 3.0 / 2.0 * (N - 1.0) / N * T + U / N + 1.0 / 2.0 / N * Fdr - uShift;
+        x[0] = U - uShift;
+        x[1] = U + 3.0 / 2.0 * (N - 1.0) * T + 1.0 / 2.0 * Fdr - uShift;
 
         //P
         x[2] = rho * T + Fr / (3.0 * V) - pShift;
         x[3] = 3.0 * (N - 1.0) / V * T * gV + Fr / (3.0 * V) + mV * Fdr / V + T / V - pShift;
 
         //Cv
-        x[4] = 3.0 / 2.0 * (N - 1.0) / N  - 1.0 / 4.0 / T * (Fdr + drHdr) / N;
+        x[4] = x[0] * x[0] / T2;
+        x[5] = 3.0 / 2.0 * (N - 1.0) - 1.0 / 4.0 / T * (Fdr + drHdr) + x[1] * x[1] /  T2;
 
         //B
-        x[5] = rho * T + (1.0 / 9.0 * rHr + 2.0 / 9.0 * Fr) / V;
-        x[6] = - 3.0 * (N - 1.0) / V * T * gVV + (1.0 / 9.0 * rHr + 2.0 / 9.0 * Fr +  mV * mV * drHdr - mVV * Fdr + 2.0 / 3.0 * mV * rHdr) / V + T / V;
+        x[6] = rho * T + (1.0 / 9.0 * rHr + 2.0 / 9.0 * Fr) / V - x[2] * x[2] * V / T;
+        x[7] = - 3.0 * (N - 1.0) / V * T * gVV + (1.0 / 9.0 * rHr + 2.0 / 9.0 * Fr +  mV * mV * drHdr - mVV * Fdr + 2.0 / 3.0 * mV * rHdr) / V + T / V - x[3] * x[3] * V / T;
 
         //Gm
-        x[7] = 3.0 * (N - 1.0) * gV / V + (gV * Fdr - mV * drHdr - 1.0 / 3.0 * rHdr) / 2.0 / V / T + 1.0 / V;
+        x[8] = rho + x[0] * x[2] / T2;
+        x[9] = 3.0 * (N - 1.0) * gV / V + (gV * Fdr - mV * drHdr - 1.0 / 3.0 * rHdr) / 2.0 / V / T + T / V + x[1] * x[3] / T2;
 
         return data;
     }
