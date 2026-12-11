@@ -5,11 +5,8 @@ import etomica.atom.AtomType;
 import etomica.atom.IAtom;
 import etomica.box.Box;
 import etomica.data.*;
-import etomica.data.history.HistoryCollapsingAverage;
-import etomica.data.meter.MeterPotentialEnergyFromIntegrator;
-import etomica.data.meter.MeterPressure;
 import etomica.graphics.ColorScheme;
-import etomica.graphics.DisplayPlot;
+import etomica.graphics.DisplayTextBox;
 import etomica.graphics.SimulationGraphic;
 import etomica.integrator.IntegratorLangevin;
 import etomica.integrator.IntegratorMD;
@@ -132,7 +129,7 @@ public class SimLJPropsCijFD extends Simulation {
         int N = params.N;
         double rho = params.rho;
         double rc = params.rc;
-        double dbeta = params.dbeta;
+        double debeta = params.debeta;
         double deV = params.deV;
         double T = params.T;
         double T2 = T * T;
@@ -148,17 +145,6 @@ public class SimLJPropsCijFD extends Simulation {
         final SimLJPropsCijFD sim = new SimLJPropsCijFD(Space.getInstance(3), N, rho, T, rc, dt, deV, isSeed, thermostat, gamma);
         double V = sim.box.getBoundary().volume();
 
-        //uLat
-        sim.integrator.reset();//uLat
-        MeterPotentialEnergyFromIntegrator meterPE = new MeterPotentialEnergyFromIntegrator(sim.integrator);
-        double uLat = meterPE.getDataAsScalar() / N;
-
-        //pLat
-        MeterPressure meterP = new MeterPressure(sim.box, sim.potentialMaster);
-        meterP.setTemperature(0);//ZERO means NO ideal gas component!
-        double pLat = meterP.getDataAsScalar();
-        meterP.setTemperature(T);
-
         System.out.println("N " + N + " V " + V + " L " + Math.pow(V, 1.0 / 3.0));
         System.out.println("rho " + rho + " T " + T);
         System.out.println("rc " + rc);
@@ -171,11 +157,7 @@ public class SimLJPropsCijFD extends Simulation {
         System.out.println("gV  " + params.gV + " gVV  " + params.gVV);
 
         System.out.println("\nFinite Difference Parameters");
-        System.out.println("dbeta " + dbeta + " deV " + deV);
-
-        System.out.println("\nLattice properties");
-        System.out.println("uLat  " + uLat);
-        System.out.println("pLat  " + pLat);
+        System.out.println("debeta " + debeta + " deV " + deV);
 
         if (isGraphic) {
             SimulationGraphic simGraphic = new SimulationGraphic(sim, SimulationGraphic.TABBED_PANE);
@@ -200,36 +182,34 @@ public class SimLJPropsCijFD extends Simulation {
                 }
             };
             simGraphic.getDisplayBox(sim.box).setColorScheme(colorScheme);
-            simGraphic.makeAndDisplayFrame(("LJ-FCC"));
 
-            //PE
-            DataSourceCountSteps timeSource = new DataSourceCountSteps(sim.integrator);
-            AccumulatorHistory accPE = new AccumulatorHistory(new HistoryCollapsingAverage());
-            accPE.setTimeDataSource(timeSource);
-            DataPumpListener pumpPE = new DataPumpListener(meterPE, accPE, 10);
-            sim.integrator.getEventManager().addListener(pumpPE);
-            DisplayPlot historyPE = new DisplayPlot();
-            accPE.setDataSink(historyPE.getDataSet().makeDataSink());
-            historyPE.setLabel("PE");
-
-            //Pressure
-            AccumulatorHistory accP = new AccumulatorHistory(new HistoryCollapsingAverage());
-            accP.setTimeDataSource(timeSource);
-            DataPumpListener pumpP = new DataPumpListener(meterP, accP, 10);
-            sim.integrator.getEventManager().addListener(pumpP);
-            DisplayPlot historyP = new DisplayPlot();
-            accP.setDataSink(historyP.getDataSet().makeDataSink());
-            historyP.setLabel("P");
-
-            simGraphic.add(historyPE);
-            simGraphic.add(historyP);
+            DisplayTextBox timer = new DisplayTextBox();
+            DataSourceCountSteps counter = new DataSourceCountSteps(sim.integrator);
+            DataPumpListener counterPump = new DataPumpListener(counter, timer, 100);
+            sim.integrator.getEventManager().addListener(counterPump);
+            simGraphic.getPanel().controlPanel.add(timer.graphic());
+            simGraphic.makeAndDisplayFrame("MD FCC LJ");
             return;
         }
 
-        MeterSolidHMAFD meterElastic = new MeterSolidHMAFD(sim.space, sim.potentialMaster,sim.potentialMasterP,sim.potentialMasterM, sim.coordinateDefinition, T, elasticParams, dbeta, deV);
+        MeterSolidHMAFD meterElastic = new MeterSolidHMAFD(sim.space, sim.potentialMaster,sim.potentialMasterP,sim.potentialMasterM, sim.coordinateDefinition, T, elasticParams, debeta, deV);
+
+        double x0 = meterElastic.getData().getValue(0);
+        double x2 = meterElastic.getData().getValue(2);
+        double x6 = meterElastic.getData().getValue(6);
+        double uLat = x0 / N;
+        double pLat = x2 - rho * T;
+        double bLat = x6 - rho * T + x2 * x2 * V / T;
+        System.out.println();
+        System.out.println("Lattice properties");
+        System.out.println("uLat  " + uLat);
+        System.out.println("pLat  " + pLat);
+        System.out.println("bLat  " + bLat);
+        System.out.println();
 
         //Equilibration
         sim.initialize(stepsEq);
+        System.out.println("Done with " + stepsEq + " steps of equilibration.");
 
         int numBlocks = 100;
         int interval = 10;
@@ -241,8 +221,8 @@ public class SimLJPropsCijFD extends Simulation {
         DataPumpListener pumpElastic = new DataPumpListener(meterElastic, accumulatorElastic, interval);
         sim.integrator.getEventManager().addListener(pumpElastic);
 
-        System.out.println("Short sim for Covariance  " + stepsShort + " steps");
         sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, stepsShort));
+        System.out.println("Done with " + stepsShort + " steps of short sim for Covariance.");
 
         IData dataElasticAvg0 = accumulatorElastic.getData(accumulatorElastic.AVERAGE);
         IData dataElasticErr0 = accumulatorElastic.getData(accumulatorElastic.ERROR);
@@ -253,12 +233,12 @@ public class SimLJPropsCijFD extends Simulation {
 
         accumulatorElastic.reset();
 
-        System.out.println("uShift  " + uShift + "  " + errUshift);
+        System.out.println("uShift  " + uShift / N + "  " + errUshift / N);
         System.out.println("pShift  " + pShift + "  " + errPshift);
 
         meterElastic.setShift(uShift, pShift);
 
-// Production run ...
+        // Production
         sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, steps));
 
         IData dataElasticAvg = accumulatorElastic.getData(accumulatorElastic.AVERAGE);
@@ -375,17 +355,21 @@ public class SimLJPropsCijFD extends Simulation {
         public double dt = 0.005;
         public int N = 500;
         public double rho = 1.0;
-        public double T = 0.5;
+        public double T = 0.05;
+        public long steps = 10000;
+
+        public double gV = 3.094707617816900; //rho=1.0
+        public double gVV = -0.199514733065326;//rho=1.0
         public double rc = 3.0;
-        public long steps = 100000;
-        public double gV = 3.094707617816900;
-        public double gVV = -0.199514733065326;
-        public double dbeta = 1e-5;
-        public double deV   = 1e-5;
+//        public double gV = 2.751318836651258; //rho=1.2
+//        public double gVV = -1.528909049556595; //rho=1.2
+//        public double rc = 2.8231080866430855;
+
         public boolean isGraphic = false;
-        public boolean isSeed = false;
+        public boolean isSeed = !false;
         public Thermostat thermostat = Thermostat.langevin;
         public double gamma = 10;
-
+        public double debeta = 1e-4;
+        public double deV   = 1e-4;
     }
 }

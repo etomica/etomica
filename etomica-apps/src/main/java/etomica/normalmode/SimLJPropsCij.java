@@ -130,31 +130,14 @@ public class SimLJPropsCij extends Simulation {
         final SimLJPropsCij sim = new SimLJPropsCij(Space.getInstance(3), N, rho, T, rc, dt, isSeed, thermostat, gamma);
         double V = sim.box.getBoundary().volume();
 
-        //Ulat
-        sim.integrator.reset();//uLat
-        MeterPotentialEnergyFromIntegrator meterPE = new MeterPotentialEnergyFromIntegrator(sim.integrator);
-        double uLat = meterPE.getDataAsScalar() / N;
-
-        //Plat
-        MeterPressure meterP = new MeterPressure(sim.box, sim.potentialMaster);
-        meterP.setTemperature(0);//ZERO means NO ideal gas component!
-        double pLat = meterP.getDataAsScalar();
-        meterP.setTemperature(T);
-
-
         System.out.println("N " + N + " V " + V + " L " + Math.pow(V, 1.0 / 3.0));
         System.out.println("rho " + rho + " T " + T);
         System.out.println("rc " + rc);
         System.out.println("steps " + steps + " stepsEq " + stepsEq + " stepsShort " + stepsShort);
         System.out.println("dt " + dt);
         System.out.println("isSeed " + isSeed);
-
         System.out.println("\nHMA Elastic Parameters");
         System.out.println("gV  " + params.gV + " gVV  " + params.gVV);
-
-        System.out.println("\nLattice properties");
-        System.out.println("uLat  " + uLat);
-        System.out.println("pLat  " + pLat);
 
         if (isGraphic) {
             SimulationGraphic simGraphic = new SimulationGraphic(sim, SimulationGraphic.TABBED_PANE);
@@ -191,6 +174,22 @@ public class SimLJPropsCij extends Simulation {
 
         MeterSolidHMALJ meterElastic = new MeterSolidHMALJ(sim.getSpace(), sim.potentialMaster, sim.coordinateDefinition, elasticParams, T);
 
+        double x0 = meterElastic.getData().getValue(0);
+        double x2 = meterElastic.getData().getValue(2);
+        double x6 = meterElastic.getData().getValue(6);
+        double uLat = x0 / N;
+        double pLat = x2 - rho * T;
+        double bLat = x6 - rho * T + x2 * x2 * V / T;
+        System.out.println();
+        System.out.println("Lattice properties");
+        System.out.println("uLat  " + uLat);
+        System.out.println("pLat  " + pLat);
+        System.out.println("bLat  " + bLat);
+        System.out.println();
+
+        //Equilibration
+        sim.initialize(stepsEq);
+        System.out.println("Done with " + stepsEq + " steps of equilibration.");
 
         int numBlocks = 100;
         int interval = 10;
@@ -198,9 +197,6 @@ public class SimLJPropsCij extends Simulation {
         if (blockSize == 0) blockSize = 1;
         System.out.println("block size " + blockSize + "  interval " + interval);
 
-        //Equilibration
-        sim.initialize(stepsEq);
-        System.out.println("Done with " + stepsEq + " steps of equilibration.");
         AccumulatorAverageCovariance accumulatorElastic = new AccumulatorAverageCovariance(blockSize);
         DataPumpListener pumpElastic = new DataPumpListener(meterElastic, accumulatorElastic, interval);
         sim.integrator.getEventManager().addListener(pumpElastic);
@@ -217,12 +213,12 @@ public class SimLJPropsCij extends Simulation {
 
         accumulatorElastic.reset();
 
-        System.out.println("uShift  " + uShift + "  " + errUshift);
+        System.out.println("uShift  " + uShift / N + "  " + errUshift / N);
         System.out.println("pShift  " + pShift + "  " + errPshift);
 
         meterElastic.setShift(uShift, pShift);
 
-        //Production
+        // Production
         sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, steps));
 
         IData dataElasticAvg = accumulatorElastic.getData(accumulatorElastic.AVERAGE);
@@ -342,14 +338,19 @@ public class SimLJPropsCij extends Simulation {
     public static class SimOverlapParam extends ParameterBase {
         public double dt = 0.005;
         public int N = 500;
-        public double rho = 500 / (500*(1-0.0015));
-        public double T = 0.5;
+        public double rho = 1.0;
+        public double T = 0.05;
+        public long steps = 10000;
+
+        public double gV = 3.094707617816900; //rho=1.0
+        public double gVV = -0.199514733065326;//rho=1.0
         public double rc = 3.0;
-        public long steps = 1000000;
-        public double gV = 3.094707617816900;
-        public double gVV = -0.199514733065326;
+//        public double gV = 2.751318836651258; //rho=1.2
+//        public double gVV = -1.528909049556595; //rho=1.2
+//        public double rc = 2.8231080866430855;
+
         public boolean isGraphic = false;
-        public boolean isSeed = false;
+        public boolean isSeed = !false;
         public Thermostat thermostat = Thermostat.langevin;
         public double gamma = 10;
     }

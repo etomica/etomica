@@ -33,12 +33,12 @@ public class MeterSolidHMAFD implements IDataSource {
     protected double scaleBetaM, scaleBetaP;
     protected double scaleVmAffine, scaleVpAffine, scaleVmHMA, scaleVpHMA;
     protected double beta, betaP, betaM;
-    protected double dbeta, deV;
+    protected double debeta, deV;
     protected Box box0, boxP, boxM;
     protected double uShift, pShift;
     protected double U_0;
 
-    public MeterSolidHMAFD(Space space, PotentialMasterList potentialMaster0, PotentialMasterList potentialMasterP, PotentialMasterList potentialMasterM, CoordinateDefinition coordinateDefinition, double T, double[] elasticParams, double dbeta, double deV) {
+    public MeterSolidHMAFD(Space space, PotentialMasterList potentialMaster0, PotentialMasterList potentialMasterP, PotentialMasterList potentialMasterM, CoordinateDefinition coordinateDefinition, double T, double[] elasticParams, double debeta, double deV) {
         int nData = 10;
         this.space = space;
         this.coordinateDefinition = coordinateDefinition;
@@ -57,9 +57,9 @@ public class MeterSolidHMAFD implements IDataSource {
 
         // dbeta
         beta = 1 / this.T;
-        this.dbeta = dbeta;
-        betaP = beta + dbeta;
-        betaM = beta - dbeta;
+        this.debeta = debeta;
+        betaP = beta * (1 + this.debeta);
+        betaM = beta * (1 - this.debeta);
         scaleBetaP = Math.sqrt(beta / betaP);
         scaleBetaM = Math.sqrt(beta / betaM);
 
@@ -68,8 +68,8 @@ public class MeterSolidHMAFD implements IDataSource {
         V = box0.getBoundary().volume();
         N = box0.getLeafList().size();
         rho = N / V;
-        Vm = V * (1 - deV);
         Vp = V * (1 + deV);
+        Vm = V * (1 - deV);
         scaleVpAffine = Math.pow(Vp / V, 1.0 / 3.0);
         scaleVmAffine = Math.pow(Vm / V, 1.0 / 3.0);
 
@@ -106,13 +106,13 @@ public class MeterSolidHMAFD implements IDataSource {
 
         U_0 = potentialMaster0.computeAll(false);
 
-        double[] dbUdbm = dbUdbm();
+        double[] dbUdebm = dbUdebm();
         double[] dUdeVc = dUdeVc();
         double[] dUdeVm = dUdeVm();
         double T2 = T * T;
         //U
         x[0] = U_0 - uShift;
-        x[1] = 3.0 * (N - 1.0) / 2.0 / beta  + dbUdbm[0] - uShift;
+        x[1] = 3.0 * (N - 1.0) / 2.0 / beta  + dbUdebm[0] / beta - uShift;
 
         //P
         x[2] = rho * T - dUdeVc[0] / V - pShift;
@@ -121,7 +121,7 @@ public class MeterSolidHMAFD implements IDataSource {
 
         //Cv
         x[4] = x[0] * x[0] / T2;
-        x[5] = 3.0 / 2.0 * (N - 1.0) - dbUdbm[1] / T / T + x[1] * x[1] /  T2;
+        x[5] = 3.0 / 2.0 * (N - 1.0) - dbUdebm[1] / (beta * beta * T2) + x[1] * x[1] /  T2;
 
         //B
         x[6] = dUdeVc[1] / V + rho * T - x[2] * x[2] * V / T;
@@ -129,13 +129,13 @@ public class MeterSolidHMAFD implements IDataSource {
 
         // G
         x[8] = rho + x[0] * x[2] / T2;
-        x[9] = dUdeVm[2] / V / T + x[1] * x[3] / T2  + Pm / T;
+        x[9] = dUdeVm[2] / (beta * V * T) + x[1] * x[3] / T2  + Pm / T;
 
         return data;
     }
 
 
-    public double[] dbUdbm() {
+    public double[] dbUdebm() {
         // +dbeta
         for (IAtom atom : box0.getLeafList()) {
             int iAtom = atom.getLeafIndex();
@@ -159,10 +159,10 @@ public class MeterSolidHMAFD implements IDataSource {
             atom.getPosition().E(rOrig[iAtom]);
         }
 
-        double dbUdbm = (betaP * U_p - betaM * U_m) / 2.0 / dbeta;
-        double d2bUdb2 = (betaP * U_p - 2.0 * beta * U_0 + betaM * U_m) / dbeta / dbeta;
+        double dbUdebm = (betaP * U_p - betaM * U_m) / (2.0 * debeta);
+        double d2bUdeb2 = (betaP * U_p - 2.0 * beta * U_0 + betaM * U_m) / (debeta * debeta);
 
-        return new double[]{dbUdbm, d2bUdb2};
+        return new double[]{dbUdebm, d2bUdeb2};
     }
 
 
@@ -254,9 +254,9 @@ public class MeterSolidHMAFD implements IDataSource {
         }
         double U_mm = potentialMasterM.computeAll(false);
 
-        double d2UdeVdbeta = (betaP * U_pp - betaM * U_pm - betaP * U_mp + betaM * U_mm) / 4.0 / deV / dbeta;
+        double d2UdeVdebeta = (betaP * U_pp - betaM * U_pm - betaP * U_mp + betaM * U_mm) / ( 4.0 * deV * debeta);
 
-        return new double[] {dUdeV, d2UdeV2, d2UdeVdbeta};
+        return new double[] {dUdeV, d2UdeV2, d2UdeVdebeta};
     }
 
     public DataTag getTag() {
