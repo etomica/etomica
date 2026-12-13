@@ -39,8 +39,7 @@ public class PotentialComputeEAM implements PotentialCompute {
     protected final Box box;
     private final NeighborManager neighborManager;
     private final NeighborIteratorCell.SuperNbrConsumer nbrConsumer1, nbrConsumerEmbedding;
-    protected double[] rhoSum, idf, id2f;
-    protected double[] uAtom;
+    protected double[] uAtom, rhoSum, idf, id2f;
     protected final DoubleArrayList rdrho, drhoSum;
     protected final HashMap<IntSet,PairData> pairDataHashMap;
     protected final DoubleArrayList duAtom;
@@ -69,7 +68,6 @@ public class PotentialComputeEAM implements PotentialCompute {
         this.neighborIterator = neighborManager.makeNeighborIterator();
         this.box = box;
 
-        uAtom = new double[box.getLeafList().size()];
         uAtomsChanged = new IntArrayList(16);
         rhoAtomsChanged = new IntArrayList(16);
         duAtom = new DoubleArrayList(16);
@@ -264,6 +262,7 @@ public class PotentialComputeEAM implements PotentialCompute {
         for (int i=0; i<9; i++) virial2XYZ[i] = 0;
 
         int numAtoms = box.getLeafList().size();
+
         if (doForces && numAtoms > forces.length) {
             int oldLength = forces.length;
             forces = Arrays.copyOf(forces, numAtoms);
@@ -275,7 +274,6 @@ public class PotentialComputeEAM implements PotentialCompute {
             dFdeV = Arrays.copyOf(dFdeV, numAtoms);
             dFde  = new Vector[9][numAtoms];
 
-
             for (int i = oldLength; i < numAtoms; i++) dFdeV[i] = box.getSpace().makeVector();
             for (int i=0; i < 9; i++){
                 for (int j = oldLength; j < numAtoms; j++){
@@ -284,12 +282,13 @@ public class PotentialComputeEAM implements PotentialCompute {
             }
         }
 
-        if (numAtoms > uAtom.length) {
+        if (uAtom == null || numAtoms > uAtom.length) {
             uAtom = new double[numAtoms];
             rhoSum = new double[numAtoms];
             idf = new double[numAtoms];
             id2f = new double[numAtoms];
         }
+
         for (int i = 0; i < numAtoms; i++) {
             uAtom[i] = 0;
             rhoSum[i] = 0;

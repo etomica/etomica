@@ -23,7 +23,7 @@ import etomica.util.random.RandomMersenneTwister;
 
 import java.awt.*;
 
-public class SimLJPropsCijFD extends Simulation {
+public class SimLJPropsFD extends Simulation {
     public CoordinateDefinitionLeaf coordinateDefinition, coordinateDefinitionP, coordinateDefinitionM;
     public IntegratorMD integrator;
     public Box box, boxP, boxM;
@@ -35,8 +35,8 @@ public class SimLJPropsCijFD extends Simulation {
     public P2SoftSphericalTruncated potential;
     public SpeciesGeneral species;
 
-    public SimLJPropsCijFD(Space _space, int N, double rho, double T, double rc, double dt, double deV, boolean isSeed, Thermostat thermostat, double gamma) {
-        super(_space);
+    public SimLJPropsFD(int N, double rho, double T, double rc, double dt, double deV, boolean isSeed, Thermostat thermostat, double gamma) {
+        super(Space.getInstance(3));
         if (isSeed) setRandom(new RandomMersenneTwister(1)); // random seed
         species = SpeciesGeneral.monatomic(space, AtomType.simpleFromSim(this), true);
         addSpecies(species);
@@ -58,7 +58,7 @@ public class SimLJPropsCijFD extends Simulation {
         System.out.println("+++++++++ HMA: finite-difference +++++++++");
         System.out.println("Thermoatst: " + thermostat);
         if (thermostat == Thermostat.andersen) {
-            integrator = new IntegratorVelocityVerlet(potentialMaster, getRandom(), dt, T, box);
+            integrator = new IntegratorVelocityVerlet(potentialMaster, random, dt, T, box);
             integrator.setThermostatNoDrift(true);
             System.out.println("thermostat_interval: " + integrator.getThermostatInterval());
         } else if (thermostat == Thermostat.langevin) {
@@ -133,16 +133,13 @@ public class SimLJPropsCijFD extends Simulation {
         double deV = params.deV;
         double T = params.T;
         double T2 = T * T;
-        double gV = params.gV;
-        double gVV = params.gVV;
         boolean isGraphic = params.isGraphic;
         boolean isSeed = params.isSeed;
-        double[] elasticParams = new double[11];
+        double[] elasticParams = new double[2];
+        elasticParams[0] = params.gV;
+        elasticParams[1] = params.gVV;
 
-        elasticParams[0] = gV;
-        elasticParams[1] = gVV;
-
-        final SimLJPropsCijFD sim = new SimLJPropsCijFD(Space.getInstance(3), N, rho, T, rc, dt, deV, isSeed, thermostat, gamma);
+        final SimLJPropsFD sim = new SimLJPropsFD(N, rho, T, rc, dt, deV, isSeed, thermostat, gamma);
         double V = sim.box.getBoundary().volume();
 
         System.out.println("N " + N + " V " + V + " L " + Math.pow(V, 1.0 / 3.0));
@@ -366,7 +363,7 @@ public class SimLJPropsCijFD extends Simulation {
 //        public double rc = 2.8231080866430855;
 
         public boolean isGraphic = false;
-        public boolean isSeed = !false;
+        public boolean isSeed = false;
         public Thermostat thermostat = Thermostat.langevin;
         public double gamma = 10;
         public double debeta = 1e-4;

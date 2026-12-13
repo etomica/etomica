@@ -23,7 +23,7 @@ public class P2LREPV implements IPotential2 {
         this.c2  = ElectronVolt.UNIT.toSim(0.0543818);
         this.c3  = ElectronVolt.UNIT.toSim(-0.981194E-2);
         this.c4  = ElectronVolt.UNIT.toSim(0.675816E-3);
-        System.out.println(" LREP-V parameters:  rC-1: "+ rC +" c0: "+c0+" c1: "+c1+" c2: "+c2+" c3: "+c3+" c4: "+c4);
+        System.out.println("LREP-V parameters:  rC-1: "+ rC +" c0: "+c0+" c1: "+c1+" c2: "+c2+" c3: "+c3+" c4: "+c4);
     }
 
     /**

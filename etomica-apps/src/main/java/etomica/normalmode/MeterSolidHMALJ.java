@@ -37,7 +37,7 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
     protected double mT, mVT;
     protected Vector dri, drj, drij;
     protected boolean callComputeAll = true;
-    protected double Fr , Fdr , rHr , drHdr, rHdr;
+    protected double virial, Fdr , rHr , drHdr, rHdr;
     protected int N;
     public MeterSolidHMALJ(Space space, PotentialCompute potentialCompute, CoordinateDefinition coordinateDefinition, double[] elasticParams, double T) {
         int nData = 10;
@@ -66,7 +66,7 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
 
         mV = gV - 1.0 / 3.0;
         mVV = gVV + gV * gV + 2.0 / 9.0;
-        mT = 1.0 /2.0/T;
+        mT = 1.0 / 2.0 / T;
         mVT = mT * (mV + 1.0 / 3.0);
 
         dri = space.makeVector();
@@ -106,7 +106,7 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
             latticePositions[iAtom].Ev1Pv2(coordinateDefinition.getLatticePosition(atom), rCOM);
         }
 
-        Fr = 0 ;
+        virial = 0 ;
         Fdr = 0;
         rHr = 0 ;
         drHdr = 0;
@@ -120,30 +120,34 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
             U = potentialMaster.getLastEnergy();
         }
 
+        double virial2 = 1.0 / 9.0 * rHr - 2.0 / 9.0 * virial;
+        double dFdeVdr = - 1.0 / 3.0 * rHdr;
+
         double[] x = data.getData();
         double V = box.getBoundary().volume();
         int N = box.getMoleculeList().size();
         double rho = N / V;
         double T2 = T * T;
+
         //U
         x[0] = U - uShift;
         x[1] = U + 3.0 / 2.0 * (N - 1.0) * T + 1.0 / 2.0 * Fdr - uShift;
 
         //P
-        x[2] = rho * T + Fr / (3.0 * V) - pShift;
-        x[3] = 3.0 * (N - 1.0) / V * T * gV + Fr / (3.0 * V) + mV * Fdr / V + T / V - pShift;
+        x[2] = rho * T - virial / (3 * V) - pShift;
+        x[3] = 3.0 * (N - 1.0) / V * T * gV - virial / (3 * V) + mV * Fdr / V + T / V - pShift;
 
         //Cv
         x[4] = x[0] * x[0] / T2;
         x[5] = 3.0 / 2.0 * (N - 1.0) - 1.0 / 4.0 / T * (Fdr + drHdr) + x[1] * x[1] /  T2;
 
         //B
-        x[6] = rho * T + (1.0 / 9.0 * rHr + 2.0 / 9.0 * Fr) / V - x[2] * x[2] * V / T;
-        x[7] = - 3.0 * (N - 1.0) / V * T * gVV + (1.0 / 9.0 * rHr + 2.0 / 9.0 * Fr +  mV * mV * drHdr - mVV * Fdr + 2.0 / 3.0 * mV * rHdr) / V + T / V - x[3] * x[3] * V / T;
+        x[6] = rho * T + virial2 / V - x[2] * x[2] * V / T;
+        x[7] = - 3.0 * (N - 1) / V * T * gVV + (virial2 + mV * mV * drHdr - mVV * Fdr - 2.0 * mV * dFdeVdr) / V + T / V - x[3] * x[3] * V / T;
 
-        //Gm
+        //G
         x[8] = rho + x[0] * x[2] / T2;
-        x[9] = 3.0 * (N - 1.0) * gV / V + (gV * Fdr - mV * drHdr - 1.0 / 3.0 * rHdr) / 2.0 / V / T + T / V + x[1] * x[3] / T2;
+        x[9] = 3.0 * (N - 1) * gV / V + (gV * Fdr - mV * drHdr + dFdeVdr) / 2.0 / V / T + T / V + x[1] * x[3] / T2;
 
         return data;
     }
@@ -162,7 +166,7 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
         drij.Ev1Mv2(drj, dri); // drij = rj - ri  (NOT ri - rj)!!!
 
         // Fr
-        Fr += -du;
+        virial += -du;
         // Fdr
         Fdr += -du / rij2 * rij.dot(drij);
 

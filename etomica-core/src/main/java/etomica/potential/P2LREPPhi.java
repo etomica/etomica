@@ -22,7 +22,7 @@ public class P2LREPPhi implements IPotential2 {
         this.A = A*A;
         this.B   = 1.836569;
         this.r0  = 2.552655;
-        System.out.println(" LREP-Phi parameters: rC-2: "+ rC + " A: " + A + " B: " + B + " r0: " + r0);
+        System.out.println("LREP-Phi parameters: rC-2: "+ rC + " A: " + A + " B: " + B + " r0: " + r0);
     }
 
     /**

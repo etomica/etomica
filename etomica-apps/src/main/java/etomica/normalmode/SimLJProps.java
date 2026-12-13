@@ -11,9 +11,6 @@ import etomica.data.AccumulatorAverageCovariance;
 import etomica.data.DataPumpListener;
 import etomica.data.DataSourceCountSteps;
 import etomica.data.IData;
-import etomica.data.meter.MeterPotentialEnergyFromIntegrator;
-import etomica.data.meter.MeterPressure;
-import etomica.data.types.DataGroup;
 import etomica.graphics.ColorScheme;
 import etomica.graphics.DisplayTextBox;
 import etomica.graphics.SimulationGraphic;
@@ -37,7 +34,7 @@ import etomica.util.random.RandomMersenneTwister;
 
 import java.awt.*;
 
-public class SimLJPropsCij extends Simulation {
+public class SimLJProps extends Simulation {
     public final CoordinateDefinition coordinateDefinition;
     public IntegratorMD integrator;
     public Box box;
@@ -49,8 +46,8 @@ public class SimLJPropsCij extends Simulation {
     public SpeciesGeneral species;
     public P2SoftSphericalTruncated potential;
 
-    public SimLJPropsCij(Space _space, int N, double rho, double T, double rc, double dt, boolean isSeed, Thermostat thermostat, double gamma) {
-        super(_space);
+    public SimLJProps(int N, double rho, double T, double rc, double dt, boolean isSeed, Thermostat thermostat, double gamma) {
+        super(Space.getInstance(3));
         if (isSeed) setRandom(new RandomMersenneTwister(1)); // random seed
         species = SpeciesGeneral.monatomic(space, AtomType.simpleFromSim(this), true);
         addSpecies(species);
@@ -72,7 +69,7 @@ public class SimLJPropsCij extends Simulation {
         System.out.println("+++++++++ HMA: analytic +++++++++");
         System.out.println("Thermoatst: " + thermostat);
         if (thermostat == Thermostat.andersen) {
-            integrator = new IntegratorVelocityVerlet(potentialMaster, getRandom(), dt, T, box);
+            integrator = new IntegratorVelocityVerlet(potentialMaster, random, dt, T, box);
             System.out.println(integrator.getThermostat());
             integrator.setThermostatNoDrift(true);
             System.out.println("thermostat_interval: " + integrator.getThermostatInterval());
@@ -87,6 +84,7 @@ public class SimLJPropsCij extends Simulation {
         potential = new P2SoftSphericalTruncated(new P2LennardJones(), rc);
         AtomType sphereType = species.getLeafType();
         potentialMaster.setPairPotential(sphereType, sphereType, potential);
+
         potentialMaster.init(); // should not need to do this in MeterSolidHMAFD
         integrator.getEventManager().removeListener(potentialMaster);
         this.getController().addActivity(new ActivityIntegrate(integrator));
@@ -114,8 +112,9 @@ public class SimLJPropsCij extends Simulation {
         Thermostat thermostat = params.thermostat;
         double gamma = params.gamma;
 
-        double gV = params.gV;
-        double gVV = params.gVV;
+        double[] elasticParams = new double[2];
+        elasticParams[0] = params.gV;
+        elasticParams[1] = params.gVV;
 
         double dt = params.dt;
         final int N = params.N;
@@ -123,11 +122,8 @@ public class SimLJPropsCij extends Simulation {
         double T = params.T;
         double T2 = T * T;
         double rc = params.rc;
-        double[] elasticParams = new double[2];
-        elasticParams[0] = gV;
-        elasticParams[1] = gVV;
 
-        final SimLJPropsCij sim = new SimLJPropsCij(Space.getInstance(3), N, rho, T, rc, dt, isSeed, thermostat, gamma);
+        final SimLJProps sim = new SimLJProps(N, rho, T, rc, dt, isSeed, thermostat, gamma);
         double V = sim.box.getBoundary().volume();
 
         System.out.println("N " + N + " V " + V + " L " + Math.pow(V, 1.0 / 3.0));
@@ -350,7 +346,7 @@ public class SimLJPropsCij extends Simulation {
 //        public double rc = 2.8231080866430855;
 
         public boolean isGraphic = false;
-        public boolean isSeed = !false;
+        public boolean isSeed = false;
         public Thermostat thermostat = Thermostat.langevin;
         public double gamma = 10;
     }
