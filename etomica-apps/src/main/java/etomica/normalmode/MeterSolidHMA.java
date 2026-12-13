@@ -96,6 +96,7 @@ public class MeterSolidHMA implements IDataSourcePotential, PotentialCallback {
     public IData getData() {
         double Fdr = 0;
         virial2 = 0 ;
+        drHdr = 0;
 
         double U;
         if (callComputeAll) {
