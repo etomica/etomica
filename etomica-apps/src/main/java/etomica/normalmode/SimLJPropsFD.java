@@ -352,7 +352,7 @@ public class SimLJPropsFD extends Simulation {
         public double dt = 0.005;
         public int N = 500;
         public double rho = 1.0;
-        public double T = 0.05;
+        public double T = 0.5;
         public long steps = 10000;
 
         public double gV = 3.094707617816900; //rho=1.0

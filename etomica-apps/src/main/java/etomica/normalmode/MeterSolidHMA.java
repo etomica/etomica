@@ -18,6 +18,9 @@ import etomica.potential.compute.PotentialCompute;
 import etomica.space.Space;
 import etomica.space.Tensor;
 import etomica.space.Vector;
+import etomica.units.Kelvin;
+import etomica.units.Pascal;
+import etomica.units.UnitRatio;
 import etomica.units.dimensions.Null;
 
 public class MeterSolidHMA implements IDataSourcePotential, PotentialCallback {
@@ -32,7 +35,7 @@ public class MeterSolidHMA implements IDataSourcePotential, PotentialCallback {
     protected final CoordinateDefinition coordinteDefinition;
     protected double drHdr;
     protected final Space space;
-    protected double uShift, Pshift;
+    protected double uShift, pShift;
     protected double virial2;
     protected double gV, gVV, mV, mVV;
     protected double mT, mVT;
@@ -64,7 +67,7 @@ public class MeterSolidHMA implements IDataSourcePotential, PotentialCallback {
         mVT = mT * (mV + 1.0 / 3.0);
 
         this.uShift = 0;
-        this.Pshift = 0;
+        this.pShift = 0;
 
         dri = space.makeVector();
         drj = space.makeVector();
@@ -129,53 +132,50 @@ public class MeterSolidHMA implements IDataSourcePotential, PotentialCallback {
         double T2 = T * T;
 
         //U
-        x[0] = U - uShift;
-        x[1] = U + 3.0 / 2.0 * (N - 1.0) * T + 1.0 / 2.0 * Fdr - uShift;
+        x[0] = U / N - uShift;
+        x[1] = U / N + 3.0 / 2.0 * (N - 1.0) / N * T + 1.0 / 2.0 / N * Fdr - uShift;
 
         //P
-        x[2] = rho * T - virial / (3 * V) - Pshift;
-        x[3] = 3.0 * (N - 1.0) / V * T * gV - virial / (3 * V) + mV * Fdr / V + T / V - Pshift;
+        x[2] = rho * T - virial / (3 * V) - pShift;
+        x[3] = 3.0 * (N - 1.0) / V * T * gV - virial / (3 * V) + mV * Fdr / V + T / V - pShift;
 
         //Cv
-        x[4] = x[0] * x[0] / T2;
-        x[5] = 3.0 / 2.0 * (N - 1.0) - 1.0 / 4.0 / T * (Fdr + drHdr) + x[1] * x[1] /  T2;
+        x[4] = x[0] * x[0] * N / T2;
+        x[5] = 3.0 / 2.0 * (N - 1.0) / N - 1.0 / 4.0 / T * (Fdr + drHdr) / N + x[1] * x[1] * N /  T2;
 
         //B
         x[6] = rho * T + virial2 / V - x[2] * x[2] * V / T;
         x[7] = - 3.0 * (N - 1) / V * T * gVV + (virial2 + mV * mV * drHdr - mVV * Fdr - 2.0 * mV * dFdeVdr) / V + T / V - x[3] * x[3] * V / T;
 
         //G
-        x[8] = rho + x[0] * x[2] / T2;
-        x[9] = 3.0 * (N - 1) * gV / V + (gV * Fdr - mV * drHdr + dFdeVdr) / 2.0 / V / T + T / V + x[1] * x[3] / T2;
+        x[8] = rho + x[0] * x[2] * N / T2;
+        x[9] = 3.0 * (N - 1) * gV / V + (gV * Fdr - mV * drHdr + dFdeVdr) / 2.0 / V / T + T / V + x[1] * x[3] * N / T2;
 
         return data;
     }
 
     @Override
     //pairCompute called by potentialcompute
-    public void pairCompute(int iAtom, int jAtom, Vector rij, double[] u012) { //rij = rj - ri
-//        if (iAtom < jAtom) System.out.println("Hessian: " + iAtom + "  " + jAtom);
+    public void pairCompute(int iAtom, int jAtom, Vector rij, double[] u012) { //rij = rj - ri (already NN)
         double du = u012[1];
         double d2u = u012[2];
         double rij2 = rij.squared();
-
+        double rij4 = rij2 * rij2;
         IAtom ia = box.getLeafList().get(iAtom);
         IAtom ja = box.getLeafList().get(jAtom);
-
         dri.Ev1Mv2(ia.getPosition(), coordinteDefinition.getLatticePosition(ia));
         box.getBoundary().nearestImage(dri);
         drj.Ev1Mv2(ja.getPosition(), coordinteDefinition.getLatticePosition(ja));
         box.getBoundary().nearestImage(drj);
         drij.Ev1Mv2(drj, dri);
-
-        drHdr += r1Hr2(rij, drij, drij, du, d2u);
+        drHdr += du / rij2 * drij.dot(drij) + (d2u - du) / rij4 * drij.dot(rij) * drij.dot(rij);
     }
 
     public void pairComputeHessian(int i, int j, Tensor Hij) {
-        IAtom ai = box.getLeafList().get(i);
-        IAtom aj = box.getLeafList().get(j);
-        dri.Ev1Mv2(ai.getPosition(), coordinteDefinition.getLatticePosition(ai));
-        drj.Ev1Mv2(aj.getPosition(), coordinteDefinition.getLatticePosition(aj));
+        IAtom atomi = box.getLeafList().get(i);
+        IAtom atomj = box.getLeafList().get(j);
+        dri.Ev1Mv2(atomi.getPosition(), coordinteDefinition.getLatticePosition(atomi));
+        drj.Ev1Mv2(atomj.getPosition(), coordinteDefinition.getLatticePosition(atomj));
         box.getBoundary().nearestImage(dri);
         box.getBoundary().nearestImage(drj);
 
@@ -183,27 +183,21 @@ public class MeterSolidHMA implements IDataSourcePotential, PotentialCallback {
         Vector tmpV = space.makeVector();
         tmpV.E(drj);
         Hij.transform(tmpV); //Hij.drj
-        drHdr += 2.0*dri.dot(tmpV);
-        //self term
-        //dri.Hij.dri
+        drHdr += 2.0 * dri.dot(tmpV);
+        //self term: dri*Hij*dri
         tmpV.E(dri);
         Hij.transform(tmpV);
         drHdr -= dri.dot(tmpV);
-        //drj.Hij.drj
+        //off diagonal: drj*Hij*drj
         tmpV.E(drj);
         Hij.transform(tmpV);
         drHdr -= drj.dot(tmpV);
     }
 
-    protected double r1Hr2(Vector rij, Vector r1ij, Vector r2ij, double du, double d2u) { //r1.H.r2
-        double rij2 = rij.squared();
-        double r1Hr2 = du / rij2 * r1ij.dot(r2ij) + (d2u - du) / rij2 / rij2 * r1ij.dot(rij) * (r2ij.dot(rij));
-        return r1Hr2;
-    }
 
-    public void setShift(double uShift, double Pshift) {
+    public void setShift(double uShift, double pShift) {
         this.uShift = uShift;
-        this.Pshift = Pshift;
+        this.pShift = pShift;
     }
 
     @Override
