@@ -33,8 +33,9 @@ import etomica.virial.BoxCluster;
  * MCMoveClusterAngle, where w is the sampling cluster's value (unless skipW) and u the energy from
  * the PotentialCompute (the intramolecular energy for the cluster drivers).
  * <p>
- * Not set up for flexible-correction alternate molecules (constraint maps): each trial moves atoms
- * of one molecule only.
+ * Each trial moves atoms of one molecule only, and never the core, as for MCMoveClusterAngle.  This
+ * works with the flexible correction: its constraint map ties only the position and orientation of the
+ * extra molecule to its original (translate/rotate moves), while its conformation is sampled independently.
  */
 public class MCMoveCrankshaft extends MCMoveBoxStep {
 
@@ -95,7 +96,7 @@ public class MCMoveCrankshaft extends MCMoveBoxStep {
     public boolean doTrial() {
         uOld = potential.computeAll(false);
         wOld = wNew = 1;
-        if (!skipW) wOld = ((BoxCluster) box).getSampleCluster().value((BoxCluster) box);
+        if (!skipW && box instanceof BoxCluster) wOld = ((BoxCluster) box).getSampleCluster().value((BoxCluster) box);
 
         iMolecule = random.nextInt(box.getMoleculeList().size());
         IAtomList atoms = box.getMoleculeList().get(iMolecule).getChildList();
@@ -122,8 +123,8 @@ public class MCMoveCrankshaft extends MCMoveBoxStep {
         }
 
         if (cellManager != null) cellManager.assignCellAll();
-        ((BoxCluster) box).trialNotify();
-        if (!skipW) wNew = ((BoxCluster) box).getSampleCluster().value((BoxCluster) box);
+        if (box instanceof BoxCluster) ((BoxCluster) box).trialNotify();
+        if (!skipW && box instanceof BoxCluster) wNew = ((BoxCluster) box).getSampleCluster().value((BoxCluster) box);
         uNew = potential.computeAll(false);
         return true;
     }
@@ -137,7 +138,7 @@ public class MCMoveCrankshaft extends MCMoveBoxStep {
     }
 
     public void acceptNotify() {
-        ((BoxCluster) box).acceptNotify();
+        if (box instanceof BoxCluster) ((BoxCluster) box).acceptNotify();
     }
 
     public void rejectNotify() {
@@ -146,6 +147,6 @@ public class MCMoveCrankshaft extends MCMoveBoxStep {
             atoms.get(movedAtoms[k]).getPosition().E(oldPositions[k]);
         }
         if (cellManager != null) cellManager.assignCellAll();
-        ((BoxCluster) box).rejectNotify();
+        if (box instanceof BoxCluster) ((BoxCluster) box).rejectNotify();
     }
 }

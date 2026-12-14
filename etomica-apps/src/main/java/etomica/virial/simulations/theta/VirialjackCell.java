@@ -90,10 +90,10 @@ public class VirialjackCell {
 
 
             params.nPoints = 2;
-            params.armLength = 3;
+            params.armLength = 8;
             params.coreSigma = 1;
             params.numArms = 4;
-            params.temperature = 5;
+            params.temperature = 3;
             params.numSteps = 100000L;
             params.boxLength = 20;
             params.sigmaHSRef = 1.5;
@@ -503,6 +503,10 @@ public class VirialjackCell {
         angleMovesMulti1outer.setCellManager(cmTarget);
         sim.integrators[1].getMoveManager().addMCMove(angleMovesMulti1outer, 0.4);
 
+        if (params.rigidFreq != 1) {
+            System.out.println("whole-molecule move frequency: " + params.rigidFreq);
+        }
+
         MCMoveClusterShuffle shuffleMove0 = null, shuffleMove1 = null;
         if (false && armLength > 5) {
             shuffleMove0 = new MCMoveClusterShuffle(pc0, space, sim.getRandom());
@@ -887,10 +891,10 @@ public class VirialjackCell {
         angleMoves[2].skipW=false;
 
         angleMovesMulti0outer.skipW=false;
-        sim.integrators[0].getMoveManager().setFrequency(mcMoveHSC, 1);
-        sim.integrators[0].getMoveManager().setFrequency(sim.mcMoveRotate[0], 1);
-        sim.integrators[1].getMoveManager().setFrequency(sim.mcMoveTranslate[1], 1);
-        sim.integrators[1].getMoveManager().setFrequency(sim.mcMoveRotate[1], 1);
+        sim.integrators[0].getMoveManager().setFrequency(mcMoveHSC, params.rigidFreq);
+        sim.integrators[0].getMoveManager().setFrequency(sim.mcMoveRotate[0], params.rigidFreq);
+        sim.integrators[1].getMoveManager().setFrequency(sim.mcMoveTranslate[1], params.rigidFreq);
+        sim.integrators[1].getMoveManager().setFrequency(sim.mcMoveRotate[1], params.rigidFreq);
 
         if (armLength > 2) {
             angleMoves[1].skipW = false;
@@ -1204,6 +1208,9 @@ public class VirialjackCell {
         /** start both boxes from name.pos (e.g. a relaxed configuration from VirialjackCellTarget),
          *  skipping the relaxation of the initial extended-arm configuration */
         public String configIn = null;
+        /** frequency of each of the whole-molecule moves (HS-chain and rotate in the reference box,
+         *  translate and rotate in the target box) after relaxation */
+        public double rigidFreq = 1;
     }
     public static class DataSourceEndDistance implements IDataSource{
         public DataTag tag;

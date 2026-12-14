@@ -218,10 +218,10 @@ public class VirialjackCellTarget {
         MCMoveClusterRotateMoleculeMulti mcMoveRotate = new MCMoveClusterRotateMoleculeMulti(sim.getRandom(), box);
         mcMoveRotate.setStepSize(Math.PI);
         mcMoveRotate.setCellManager(cellManager);
-        moveManager.addMCMove(mcMoveRotate);
+        moveManager.addMCMove(mcMoveRotate, params.rigidFreq);
         MCMoveClusterMoleculeMulti mcMoveTranslate = new MCMoveClusterMoleculeMulti(sim.getRandom(), box);
         mcMoveTranslate.setCellManager(cellManager);
-        moveManager.addMCMove(mcMoveTranslate);
+        moveManager.addMCMove(mcMoveTranslate, params.rigidFreq);
 
         MCMoveClusterAngle angleInner = new MCMoveClusterAngle(pc, space, bonding, sim.getRandom(), 1,
                 new MCMoveClusterAngle.AtomChooserStarfl(sim.getRandom(), numArms, armLength, 2, (armLength + 1) / 2));
@@ -247,16 +247,6 @@ public class VirialjackCellTarget {
             moveManager.addMCMove(m, 0.4);
         }
 
-        // optional crankshaft move on the inner part of the arms
-        MCMoveCrankshaft crankshaft = null;
-        if (params.crankshaftFreq > 0) {
-            int aMax = params.crankshaftAMax < 0 ? armLength / 2 : params.crankshaftAMax;
-            crankshaft = new MCMoveCrankshaft(pc, space, sim.getRandom(), 1, numArms, armLength, 0, aMax, params.crankshaftMaxSpan);
-            crankshaft.setBox(box);
-            crankshaft.setCellManager(cellManager);
-            moveManager.addMCMove(crankshaft, params.crankshaftFreq);
-        }
-
         for (MCMove m : moveManager.getMCMoves()) {
             ((MCMoveStepTracker) m.getTracker()).setNoisyAdjustment(false);
         }
@@ -279,7 +269,6 @@ public class VirialjackCellTarget {
             MCMoveClusterAngleMulti[] amm = {angleMultiInner, angleMultiOuter};
             for (MCMoveClusterAngle m : am) m.skipW = true;
             for (MCMoveClusterAngleMulti m : amm) m.skipW = true;
-            if (crankshaft != null) crankshaft.skipW = true;
             moveManager.setFrequency(mcMoveTranslate, 0);
             moveManager.setFrequency(mcMoveRotate, 0);
             moveManager.setEquilibrating(true);
@@ -288,9 +277,8 @@ public class VirialjackCellTarget {
             System.out.println("relaxed arms for " + params.relaxSteps + " steps (" + (System.nanoTime() - tr) / 1e9 + " s)");
             for (MCMoveClusterAngle m : am) m.skipW = false;
             for (MCMoveClusterAngleMulti m : amm) m.skipW = false;
-            if (crankshaft != null) crankshaft.skipW = false;
-            moveManager.setFrequency(mcMoveTranslate, 1);
-            moveManager.setFrequency(mcMoveRotate, 1);
+            moveManager.setFrequency(mcMoveTranslate, params.rigidFreq);
+            moveManager.setFrequency(mcMoveRotate, params.rigidFreq);
         }
         if (params.equilibrateSteps > 0) {
             // adjust step sizes (e.g. for a move not in the saved step-size file), then run as usual
@@ -374,6 +362,7 @@ public class VirialjackCellTarget {
                         for (int[] sp : seriesSpans) header.append(" m").append(m).append("a").append(a).append("_s").append(sp[0]).append("-").append(sp[1]);
                     }
                 }
+                header.append(" rCore");
                 seriesWriter.write(header + "\n");
             } catch (IOException e) {
                 throw new RuntimeException(e);
@@ -395,6 +384,9 @@ public class VirialjackCellTarget {
                         }
                     }
                 }
+                // core-core distance: depends on the whole-molecule moves as well as the arm conformations
+                line.append(String.format(" %.6g", Math.sqrt(molecules.get(0).getChildList().get(0).getPosition()
+                        .Mv1Squared(molecules.get(1).getChildList().get(0).getPosition()))));
                 try {
                     sw.write(line + "\n");
                 } catch (IOException e) {
@@ -635,12 +627,8 @@ public class VirialjackCellTarget {
         public String configIn = null;
         /** write name.pos and name.steps every saveInterval steps and at the end */
         public String configOut = "jackTarget";
-        /** frequency of the crankshaft move (0 = not used); the other moves total 3 */
-        public double crankshaftFreq = 0;
-        /** largest position along the arm for the crankshaft's first atom (0 = core); -1 = armLength/2 */
-        public int crankshaftAMax = -1;
-        /** largest number of bonds spanned by the crankshaft */
-        public int crankshaftMaxSpan = 4;
+        /** frequency of each of the whole-molecule moves (rotate, translate); the intramolecular moves total 1 */
+        public double rigidFreq = 1;
         /** steps with step-size adjustment before the run (not timed or recorded) */
         public long equilibrateSteps = 0;
         /** write a time series of conformational quantities (see main) to this file, every sampleInterval steps */

@@ -179,12 +179,12 @@ public class MeterZENO2 implements IDataSource {
                 hits++;
                 this.recordHit(result.startPoint, result.endPoint);
             }
-            if (2 * walkNum == numWalks) {
+            if (2 * (walkNum+1) == numWalks) {
                 uSum2.E(uSum);
                 vSum2.E(vSum);
                 wSum2.E(wSum);
                 hits1 = hits;
-                everything1 = computeEverything(hits, walkNum, uSum2, vSum2, wSum2);
+                everything1 = computeEverything(hits, walkNum + 1, uSum2, vSum2, wSum2);
             }
         }
         uSum2.ME(uSum);

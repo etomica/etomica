@@ -35,12 +35,14 @@ import etomica.util.ParameterBase;
 import etomica.util.ParseArgs;
 import etomica.util.collections.IntArrayList;
 import etomica.virial.mcmove.MCMoveClusterAngle;
+import etomica.data.IDataSource;
 
 import java.awt.*;
 import java.util.ArrayList;
 import java.util.List;
 import java.io.FileWriter;
 import etomica.zeno.MeterZENO;
+import etomica.zeno.MeterZENO2;
 import etomica.zeno.WalkerExterior;
 
 /**
@@ -237,10 +239,62 @@ public class VirialChainSingle {
         sim.getController().runActivityBlocking(ai);
 
         System.out.println("equilibration finished");
-        System.out.println("Angle move step size    " + angleMove1.getStepSize());
-        System.out.println("Shuffle move step size    "+shuffleMove.getStepSize());
+        if (angleMove1 != null) System.out.println("Angle move step size    " + angleMove1.getStepSize());
+        if (shuffleMove != null) System.out.println("Shuffle move step size    "+shuffleMove.getStepSize());
 
         integrator.getMoveManager().setEquilibrating(false);
+
+        double[] zenoSigma = new double[1];
+        zenoSigma[type.getIndex()] = 1.0;                  // the only atom type, diameter 1
+
+        // ---- optional: choose the number of ZENO walks automatically (MeterZENO2 only) ----
+        // Same as VirialStarSingle.  MeterZENO2 estimates the bias that comes from using a finite
+        // number of walks W per configuration (it compares the result from all W walks with the results
+        // from each half).  The bias goes as 1/W.  A short trial run at W0 = zenoWalks measures the bias
+        // b0 and the error; the main run then uses W = W0 * |b0| / (zenoBiasTol * expected final error),
+        // so that the bias is at most zenoBiasTol times the final error bar (for both Rh and eta).
+        if (params.zenoAutoWalks) {
+            params.zeno2 = true;
+            long w0 = params.zenoWalks + (params.zenoWalks % 2);
+            long pilotSteps = params.zenoPilotSteps > 0 ? params.zenoPilotSteps : steps / 10;
+            long nPilot = pilotSteps / params.zenoInterval;
+            long nMain = steps / params.zenoInterval;
+            if (nPilot < 10) throw new IllegalArgumentException("zeno trial run too short: only " + nPilot
+                    + " ZENO samples; increase zenoPilotSteps or decrease zenoInterval");
+            MeterZENO2 pilotZeno = new MeterZENO2(sim.box(), sim.getRandom(), zenoSigma, WalkerExterior.Shape.SPHERE);
+            pilotZeno.setNumWalks(w0);
+            AccumulatorAverageFixed accPilot = new AccumulatorAverageFixed(Math.max(1, nPilot / 20));
+            DataPumpListener pumpPilot = new DataPumpListener(pilotZeno, accPilot, params.zenoInterval);
+            integrator.getEventManager().addListener(pumpPilot);
+            System.out.println("ZENO auto walks: trial run of " + pilotSteps + " steps (" + nPilot + " samples) with " + w0 + " walks");
+            sim.getController().runActivityBlocking(new ActivityIntegrate(integrator, pilotSteps));
+            integrator.getEventManager().removeListener(pumpPilot);
+
+            double[] pilotBias = pilotZeno.getBias();
+            double wNeeded = 0;
+            int[] iCheck = {0, 6};                 // Rh, eta (practical viscosity, per bead)
+            String[] nameCheck = {"Rh", "eta"};
+            for (int k = 0; k < 2; k++) {
+                int idx = iCheck[k];
+                double errPilot = accPilot.getData(accPilot.ERROR).getValue(idx);
+                double errMain = errPilot * Math.sqrt((double) nPilot / nMain);   // expected final error bar
+                double b0 = Math.abs(pilotBias[idx]);
+                double w = (Double.isNaN(errMain) || errMain == 0) ? Double.NaN : w0 * b0 / (params.zenoBiasTol * errMain);
+                System.out.println("  " + nameCheck[k] + ": avg " + accPilot.getData(accPilot.AVERAGE).getValue(idx)
+                        + "  bias at " + w0 + " walks " + pilotBias[idx] + "  expected final err " + errMain
+                        + "  => walks needed " + (long) Math.ceil(w));
+                if (!Double.isNaN(w)) wNeeded = Math.max(wNeeded, w);
+            }
+            long wNew = (long) Math.ceil(wNeeded);
+            if (wNeeded == 0) {
+                System.out.println("  could not estimate the walks needed (no error estimate); keeping " + w0);
+                wNew = w0;
+            }
+            wNew = Math.max(params.zenoWalksMin, Math.min(params.zenoWalksMax, wNew));
+            wNew += wNew % 2;                      // MeterZENO2 needs an even number of walks
+            System.out.println("ZENO auto walks: using " + wNew + " walks (allowed range " + params.zenoWalksMin + " - " + params.zenoWalksMax + ")");
+            params.zenoWalks = wNew;
+        }
 
         DataSourceThetaSingle dsTheta = new DataSourceThetaSingle(sim.box(), temperature, kBend, pcPair, pmBondingdk);
         AccumulatorAverageFixed accTheta = new AccumulatorAverageFixed(steps/1000);
@@ -253,12 +307,33 @@ public class VirialChainSingle {
         DataPumpListener pumpRg = new DataPumpListener(meterRg, accRg, 10);
         integrator.getEventManager().addListener(pumpRg);
         // ---- ZENO: Rh, intrinsic viscosity, charge distribution ----
-        double[] zenoSigma = new double[1];
-        zenoSigma[type.getIndex()] = 1.0;                  // the only atom type, diameter 1
-        MeterZENO meterZeno = new MeterZENO(sim.box(), sim.getRandom(), zenoSigma, false, WalkerExterior.Shape.SPHERE);
-        meterZeno.setEigenvaluesForPade(true);
-        meterZeno.setNumWalks(params.zenoWalks);
-        meterZeno.setChargeBinWidth(params.chargeBinWidth);
+        // MeterZENO (original, random +/- charges) or, with -zeno2, MeterZENO2 (simplified, no random
+        // charges, with a bias estimate).  The two put their outputs in different orders, so the
+        // indices of Rh and eta are chosen here (same as VirialStarSingle).
+        long zenoWalks = params.zenoWalks;
+        if (params.zeno2 && zenoWalks % 2 != 0) zenoWalks++;   // MeterZENO2 needs an even number of walks
+        MeterZENO meterZeno1 = null;
+        MeterZENO2 meterZeno2 = null;
+        IDataSource meterZeno;
+        int iZenoRh, iZenoEta;   // eta = practical viscosity (per bead)
+        if (params.zeno2) {
+            meterZeno2 = new MeterZENO2(sim.box(), sim.getRandom(), zenoSigma, WalkerExterior.Shape.SPHERE);
+            meterZeno2.setNumWalks(zenoWalks);   // must be even
+            meterZeno2.setChargeBinWidth(params.chargeBinWidth);
+            meterZeno = meterZeno2;
+            iZenoRh = 0;
+            iZenoEta = 6;
+        }
+        else {
+            meterZeno1 = new MeterZENO(sim.box(), sim.getRandom(), zenoSigma, false, WalkerExterior.Shape.SPHERE);
+            meterZeno1.setEigenvaluesForPade(true);
+            meterZeno1.setNumWalks(zenoWalks);
+            meterZeno1.setChargeBinWidth(params.chargeBinWidth);
+            meterZeno = meterZeno1;
+            iZenoRh = 0;
+            iZenoEta = 5;
+        }
+        System.out.println("ZENO: " + (params.zeno2 ? "MeterZENO2" : "MeterZENO") + ", " + zenoWalks + " walks every " + params.zenoInterval + " steps");
         AccumulatorAverageFixed accZeno = new AccumulatorAverageFixed(10);
         DataPumpListener pumpZeno = new DataPumpListener(meterZeno, accZeno, params.zenoInterval);
         integrator.getEventManager().addListener(pumpZeno);
@@ -296,25 +371,55 @@ public class VirialChainSingle {
         IData zenoAvg = accZeno.getData(accZeno.AVERAGE);
         IData zenoErr = accZeno.getData(accZeno.ERROR);
         IData zenoCor = accZeno.getData(accZeno.BLOCK_CORRELATION);
-        double avgRh = zenoAvg.getValue(0), errRh = zenoErr.getValue(0), corRh = zenoCor.getValue(0);
-        double avgEta = zenoAvg.getValue(5), errEta = zenoErr.getValue(5), corEta = zenoCor.getValue(5);
+        // Rh and eta (practical viscosity, per bead); the indices depend on the meter (see above)
+        double avgRh = zenoAvg.getValue(iZenoRh), errRh = zenoErr.getValue(iZenoRh), corRh = zenoCor.getValue(iZenoRh);
+        double avgEta = zenoAvg.getValue(iZenoEta), errEta = zenoErr.getValue(iZenoEta), corEta = zenoCor.getValue(iZenoEta);
         System.out.println("Rh: " + avgRh + "   err: " + errRh + "   cor: " + corRh);
         System.out.println("eta: " + avgEta + "   err: " + errEta + "   cor: " + corEta);
+        double zenoBiasRh = Double.NaN, zenoBiasEta = Double.NaN;
+        if (meterZeno2 != null) {
+            // bias from using a finite number of walks per configuration: compare with err
+            double[] bias = meterZeno2.getBias();
+            zenoBiasRh = bias[iZenoRh];
+            zenoBiasEta = bias[iZenoEta];
+            System.out.println("ZENO2 bias (finite walks): Rh " + zenoBiasRh + "   eta " + zenoBiasEta);
+            System.out.println("ZENO2 |bias|/err: Rh " + Math.abs(zenoBiasRh) / errRh + "   eta " + Math.abs(zenoBiasEta) / errEta
+                    + "   (small, e.g. < 0.2, means " + zenoWalks + " walks is enough)");
+        }
 
         // results_chain.csv: one row per run
         String outFile = System.getProperty("user.dir") + "/results_chain.csv";
-        boolean outExists = new java.io.File(outFile).exists();
+        String header = "nSpheres,temperature,ideal,rc,Rg2,Rg2_err,Rg2_cor,Rh,Rh_err,Rh_cor,eta,eta_err,eta_cor,numSteps,"
+                + "zenoMeter,zenoWalks,zenoInterval,zenoBias_Rh,zenoBias_eta";
+        java.io.File outFileObj = new java.io.File(outFile);
+        boolean outExists = outFileObj.exists();
+        if (outExists) {
+            // an old results_chain.csv (with different columns) is renamed, not overwritten or mixed with the new rows
+            String oldHeader = "";
+            try (java.io.BufferedReader br = new java.io.BufferedReader(new java.io.FileReader(outFileObj))) {
+                String line = br.readLine();
+                if (line != null) oldHeader = line.trim();
+            } catch (Exception e) {}
+            if (!oldHeader.equals(header)) {
+                java.io.File renamed = new java.io.File(System.getProperty("user.dir") + "/results_chain_old_" + System.currentTimeMillis() + ".csv");
+                if (outFileObj.renameTo(renamed)) {
+                    System.out.println("results_chain.csv had the old columns; moved it to " + renamed.getName());
+                    outExists = false;
+                }
+            }
+        }
         try (FileWriter fw = new FileWriter(outFile, true)) {
-            if (!outExists) fw.write("nSpheres,temperature,ideal,rc,Rg2,Rg2_err,Rg2_cor,Rh,Rh_err,Rh_cor,eta,eta_err,eta_cor,numSteps,zenoWalks,zenoInterval\n");
-            fw.write(String.format("%d,%.4f,%b,%.3f,%.8f,%.8f,%.6f,%.8f,%.8f,%.6f,%.8f,%.8f,%.6f,%d,%d,%d%n",
+            if (!outExists) fw.write(header + "\n");
+            fw.write(String.format("%d,%.4f,%b,%.3f,%.8f,%.8f,%.6f,%.8f,%.8f,%.6f,%.8f,%.8f,%.6f,%d,%s,%d,%d,%.3e,%.3e%n",
                     nSpheres, temperature, ideal, rc, avgRg, errRg, corRg,
                     avgRh, errRh, corRh, avgEta, errEta, corEta,
-                    steps, params.zenoWalks, params.zenoInterval));
+                    steps, meterZeno2 != null ? "ZENO2" : "ZENO", zenoWalks, params.zenoInterval,
+                    zenoBiasRh, zenoBiasEta));
         } catch (Exception e) { System.err.println("Could not write results_chain.csv: " + e.getMessage()); }
 
         // charge.csv: P(r), same format as the star code
-        double[] bins = meterZeno.getChargeBins();
-        long nConf = meterZeno.getChargeConfs();
+        double[] bins = meterZeno2 != null ? meterZeno2.getChargeBins() : meterZeno1.getChargeBins();
+        long nConf = meterZeno2 != null ? meterZeno2.getChargeConfs() : meterZeno1.getChargeConfs();
         double dr = params.chargeBinWidth;
         String chargeFile = System.getProperty("user.dir") + "/charge.csv";
         boolean chargeExists = new java.io.File(chargeFile).exists();
@@ -354,6 +459,17 @@ public class VirialChainSingle {
         public long zenoWalks = 2000;          // walks per ZENO call
         public int zenoInterval = 1000;        // MC steps between ZENO calls
         public double chargeBinWidth = 0.1;    // bin width for P(r); 0 = off
+        /** use MeterZENO2 (simplified formulation, with bias estimate; zenoWalks must be even) instead of MeterZENO */
+        public boolean zeno2 = false;
+        /** choose the number of ZENO walks from a short trial run (turns on zeno2); zenoWalks is the starting guess */
+        public boolean zenoAutoWalks = false;
+        /** auto walks: the bias may be at most this fraction of the final error bar */
+        public double zenoBiasTol = 0.1;
+        /** auto walks: length of the trial run in MC steps (-1 = numSteps/10) */
+        public long zenoPilotSteps = -1;
+        /** auto walks: smallest and largest number of walks allowed */
+        public long zenoWalksMin = 1000;
+        public long zenoWalksMax = 1000000;
 
     }
 }
