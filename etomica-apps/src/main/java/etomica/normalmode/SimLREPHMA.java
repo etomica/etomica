@@ -12,7 +12,6 @@ import etomica.data.AccumulatorAverageCovariance;
 import etomica.data.DataPumpListener;
 import etomica.data.DataSourceCountSteps;
 import etomica.data.IData;
-import etomica.data.types.DataGroup;
 import etomica.graphics.ColorScheme;
 import etomica.graphics.DisplayTextBox;
 import etomica.graphics.SimulationGraphic;
@@ -41,8 +40,6 @@ import etomica.util.ParseArgs;
 import etomica.util.random.RandomMersenneTwister;
 
 import java.awt.*;
-
-import static etomica.util.Constants.BOLTZMANN_K;
 
 /**
  * LREP Cu simulation with an FCC crystal, using HMA elastic method.
@@ -162,7 +159,7 @@ public class SimLREPHMA extends Simulation {
             DataPumpListener counterPump = new DataPumpListener(counter, timer, 100);
             sim.integrator.getEventManager().addListener(counterPump);
             simGraphic.getPanel().controlPanel.add(timer.graphic());
-            simGraphic.makeAndDisplayFrame("MD FCC LJ");
+            simGraphic.makeAndDisplayFrame("MD FCC EAM");
             return;
         }
 
@@ -176,7 +173,7 @@ public class SimLREPHMA extends Simulation {
         double kB = Constants.BOLTZMANN_K;
         System.out.println("kB " + kB);
 
-        MeterSolidHMA meterElastic = new MeterSolidHMA(sim.getSpace(), sim.potentialMaster, sim.coordinateDefinition, elasticParams, T);
+        MeterSolidHMAEAM meterElastic = new MeterSolidHMAEAM(sim.getSpace(), sim.potentialMaster, sim.coordinateDefinition, elasticParams, T);
         double uLat = sim.potentialMaster.computeAll(true, meterElastic) / N;
         uLat = 1e-3 * Constants.AVOGADRO * Joule.UNIT.fromSim(uLat);
         double pLat = sim.potentialMaster.getLastVirial() / 3.0 / V;
@@ -231,8 +228,8 @@ public class SimLREPHMA extends Simulation {
         double errPshiftReal = 1e-9 * Pascal.UNIT.fromSim(errPshift);
 
         System.out.println();
-        System.out.println("uShift " + uShiftReal + "  " + errUshiftReal + "  cor: " + corUshift +  "  (kJ/mol)");
-        System.out.println("pShift " + pShiftReal  + "  " + errPshiftReal + "  cor: " + corPshift +  "  (GPa)");
+        System.out.println("uShift " + uShiftReal + "  " + errUshiftReal + "  cor  " + corUshift +  "  (kJ/mol)");
+        System.out.println("pShift " + pShiftReal  + "  " + errPshiftReal + "  cor  " + corPshift +  "  (GPa)");
 
         //Production
         sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, steps));
@@ -304,7 +301,7 @@ public class SimLREPHMA extends Simulation {
         double errBm2 = varx + 4 * avgy * avgy * vary - 4 * avgy * Math.sqrt(varx * vary) * corxy;
 
         //errGc
-        // G = x - y*z
+        // G = <x> - <y>*<z>
         // x = U*P ,  y=U  ,  z=P
         //x: x[8] , y: x[0]*N , z: x[2]
         double avgz = dataElasticAvg.getValue(2);
@@ -353,9 +350,9 @@ public class SimLREPHMA extends Simulation {
         double errBmReal = 1e-9 * Pascal.UNIT.fromSim(Math.sqrt(errBm2));
         UnitRatio gvUnit = new UnitRatio(Pascal.UNIT, Kelvin.UNIT);
         double GcReal = 1e-9 * gvUnit.fromSim(Gc);
-        double errGcReal = 1e-9 * Pascal.UNIT.fromSim(Math.sqrt(errGc2));
         double GmReal = 1e-9 * gvUnit.fromSim(Gm);
-        double errGmReal = 1e-9 * Pascal.UNIT.fromSim(Math.sqrt(errGm2));
+        double errGcReal = 1e-9 * gvUnit.fromSim(Math.sqrt(errGc2));
+        double errGmReal = 1e-9 * gvUnit.fromSim(Math.sqrt(errGm2));
 
         System.out.println("\n++++ First Derivatives ++++");
         System.out.println("Uc " + UcReal + "  " + errUcReal + "   cor " + corUc + " (kJ/mol)");
@@ -380,8 +377,8 @@ public class SimLREPHMA extends Simulation {
 
     public static class SimParams extends ParameterBase {
         public boolean isGraphic = !true;
-        public double dt = 0.005;
-        public int N = 500;
+        public double dt = 0.001;
+        public int N = 32;
         public long steps = 10000;
         public double TK = 300;
         public double rho = 0.08502338387498792;

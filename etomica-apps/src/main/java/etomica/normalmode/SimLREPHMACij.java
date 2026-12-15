@@ -212,7 +212,7 @@ public class SimLREPHMACij extends Simulation {
         System.out.println(" pLatPMeter (GPa): " + pLat);
 
 
-        MeterSolidHMA meterElasticLat = new MeterSolidHMA(sim.getSpace(), sim.potentialMaster, sim.coordinateDefinition, elasticParams, T);
+        MeterSolidHMAEAM meterElasticLat = new MeterSolidHMAEAM(sim.getSpace(), sim.potentialMaster, sim.coordinateDefinition, elasticParams, T);
         sim.potentialMaster.computeAll(true, meterElasticLat);
         double virial = sim.potentialMaster.getLastVirial();
         double virial2 = sim.potentialMaster.getLastVirial2();
@@ -256,7 +256,7 @@ public class SimLREPHMACij extends Simulation {
 
         final AccumulatorAverageCovariance accumulatorElastic = new AccumulatorAverageCovariance(blockSize);
 
-        MeterSolidHMA meterElastic = new MeterSolidHMA(sim.getSpace(), sim.potentialMaster, sim.coordinateDefinition, elasticParams, T);
+        MeterSolidHMAEAM meterElastic = new MeterSolidHMAEAM(sim.getSpace(), sim.potentialMaster, sim.coordinateDefinition, elasticParams, T);
         meterElastic.setTemperature(T);
         DataPumpListener pumpElastic = new DataPumpListener(meterElastic, accumulatorElastic, interval);
         sim.integrator.getEventManager().addListener(pumpElastic);

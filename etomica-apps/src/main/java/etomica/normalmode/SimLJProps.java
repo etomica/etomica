@@ -69,17 +69,17 @@ public class SimLJProps extends Simulation {
         potentialMaster = new PotentialMasterList(getSpeciesManager(), box, 2, rc, BondingInfo.noBonding());
         potentialMaster.doAllTruncationCorrection = false;
 
-        System.out.println("+++++++++ HMA: analytic +++++++++");
-        System.out.println("Thermoatst: " + thermostat);
+        System.out.println("+++++++++ HMA analytic +++++++++");
+        System.out.println("Thermoatst " + thermostat);
         if (thermostat == Thermostat.andersen) {
             integrator = new IntegratorVelocityVerlet(potentialMaster, random, dt, T, box);
             System.out.println(integrator.getThermostat());
             integrator.setThermostatNoDrift(true);
-            System.out.println("thermostat_interval: " + integrator.getThermostatInterval());
+            System.out.println("thermostat_interval " + integrator.getThermostatInterval());
         } else if (thermostat == Thermostat.langevin) {
             integrator = new IntegratorLangevin(potentialMaster, random, dt, T, box, gamma);
             integrator.setThermostatNoDrift(false); // taken care inside HMA meter
-            System.out.println("gamma: " + gamma);
+            System.out.println("gamma " + gamma);
         }
 
         integrator.setIsothermal(true);
@@ -217,8 +217,8 @@ public class SimLJProps extends Simulation {
 
         meterElastic.setShift(uShift, pShift);
         System.out.println();
-        System.out.println("uShift " + uShift + "  " + errUshift + "  cor: " + corUshift);
-        System.out.println("pShift " + pShift  + "  " + errPshift + "  cor: " + corPshift);
+        System.out.println("uShift " + uShift + "  " + errUshift + "  cor " + corUshift);
+        System.out.println("pShift " + pShift  + "  " + errPshift + "  cor " + corPshift);
 
         // Production
         sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, steps));
@@ -331,7 +331,7 @@ public class SimLJProps extends Simulation {
         System.out.println("Gm  " + Gm + " " + Math.sqrt(errGm2));
 
         long endTime = System.currentTimeMillis();
-        System.out.println("\nTime (min)  " + (endTime - startTime) / 1000.0/60.0);
+        System.out.println("\ntime (min)  " + (endTime - startTime) / 1000.0 / 60.0);
     }
 
     public enum Thermostat {langevin, andersen};

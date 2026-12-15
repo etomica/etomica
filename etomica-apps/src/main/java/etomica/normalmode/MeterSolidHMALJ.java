@@ -25,7 +25,6 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
     protected DataInfoDoubleArray dataInfo;
     protected DataDoubleArray data;
     protected final PotentialCompute potentialMaster;
-    protected double T;
     protected double latticeEnergy, latticePressure;
     protected final Box box;
     protected final CoordinateDefinition coordinateDefinition;
@@ -35,7 +34,9 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
     protected Vector dri, drj, drij;
     protected boolean callComputeAll = true;
     protected double virial, Fdr , rHr , drHdr, rHdr;
+    protected double V, rho, T;
     protected int N;
+
     public MeterSolidHMALJ(Space space, PotentialCompute potentialCompute, CoordinateDefinition coordinateDefinition, double[] elasticParams, double T) {
         int nData = 10;
         this.coordinateDefinition = coordinateDefinition;
@@ -43,9 +44,14 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
         this.potentialMaster = potentialCompute;
         this.space = space;
         this.T = T;
+
         box = coordinateDefinition.getBox();
+        N = box.getMoleculeList().size();
+        V = box.getBoundary().volume();
+        rho = N / V;
+
         latticeEnergy = potentialCompute.computeAll(false);
-        latticePressure = -potentialCompute.getLastVirial() / (3 * box.getBoundary().volume());
+        latticePressure = -potentialCompute.getLastVirial() / (3 * V);
 
         dataInfo = new DataInfoDoubleArray("Stuff", Null.DIMENSION, new int[]{nData});
         dataInfo.addTag(tag);
@@ -53,10 +59,6 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
 
         gV = elasticParams[0];
         gVV = elasticParams[1];
-
-        N = box.getMoleculeList().size();
-        double V = box.getBoundary().volume();
-        double rho = N / V;
 
         mV = gV - 1.0 / 3.0;
         mVV = gVV + gV * gV + 2.0 / 9.0;
@@ -94,8 +96,8 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
         }
         rCOM.TE(1.0 / N);
         for (IAtom atom : box.getLeafList()) {
-            int iAtom = atom.getLeafIndex();
-            latticePositions[iAtom].Ev1Pv2(coordinateDefinition.getLatticePosition(atom), rCOM);
+            int i = atom.getLeafIndex();
+            latticePositions[i].Ev1Pv2(coordinateDefinition.getLatticePosition(atom), rCOM);
         }
 
         virial = 0 ;
@@ -116,9 +118,6 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
         double dFdeVdr = - 1.0 / 3.0 * rHdr;
 
         double[] x = data.getData();
-        double V = box.getBoundary().volume();
-        int N = box.getMoleculeList().size();
-        double rho = N / V;
         double T2 = T * T;
 
         //U
@@ -131,7 +130,7 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
 
         //Cv
         x[4] = x[0] * x[0] * N / T2;
-        x[5] = 3.0 / 2.0 * (N - 1.0) / N - 1.0 / 4.0 / T * (Fdr + drHdr) / N + x[1] * x[1] * N /  T2;
+        x[5] = 3.0 / 2.0 * (N - 1.0) / N - 1.0 / 4.0 * (Fdr + drHdr) / T / N + x[1] * x[1] * N /  T2;
 
         //B
         x[6] = rho * T + virial2 / V - x[2] * x[2] * V / T;
@@ -139,7 +138,7 @@ public class MeterSolidHMALJ implements IDataSourcePotential, PotentialCallback 
 
         //G
         x[8] = rho + x[0] * x[2] * N / T2;
-        x[9] = 3.0 * (N - 1) * gV / V + (gV * Fdr - mV * drHdr + dFdeVdr) / 2.0 / V / T + T / V + x[1] * x[3] * N / T2;
+        x[9] = 3.0 * (N - 1) * gV / V + (gV * Fdr - mV * drHdr + dFdeVdr) / 2.0 / V / T + 1 / V + x[1] * x[3] * N / T2;
 
         return data;
     }
