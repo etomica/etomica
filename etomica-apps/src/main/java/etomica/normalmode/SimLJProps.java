@@ -243,6 +243,8 @@ public class SimLJProps extends Simulation {
         double errPm = dataElasticErr.getValue(3);
         double corPm = dataElasticCor.getValue(3);
 
+
+
         // Cv = x - y^2
         // x = (x[4]*N)/N = x[4]
         // y^2 = (x[0]*N)^2/N/T2 = x[0]^2*N/T2
@@ -253,9 +255,9 @@ public class SimLJProps extends Simulation {
         double Cvm = dataElasticAvg.getValue(5) - dataElasticAvg.getValue(1) * dataElasticAvg.getValue(1) * N / T2;
         double Bc = dataElasticAvg.getValue(6) + dataElasticAvg.getValue(2) * dataElasticAvg.getValue(2) * V / T;
         double Bm = dataElasticAvg.getValue(7) + dataElasticAvg.getValue(3) * dataElasticAvg.getValue(3) * V / T;
-        // G = x - y*z
-        // x = U*P ,  y=U  ,  z=P
-        //x: x[8] , y: x[0] , z: x[2]
+        // G = <x> - <y> * <z> / T^2
+        // x = U*P/T2 ,  y=U  ,  z=P
+        //x: x[8] , y: x[0]*N , z: x[2]
         double Gc = dataElasticAvg.getValue(8) - dataElasticAvg.getValue(0) * dataElasticAvg.getValue(2) * N / T2;
         double Gm = dataElasticAvg.getValue(9) - dataElasticAvg.getValue(1) * dataElasticAvg.getValue(3) * N / T2;
 
@@ -289,11 +291,11 @@ public class SimLJProps extends Simulation {
         double errBm2 = varx + 4 * avgy * avgy * vary - 4 * avgy * Math.sqrt(varx * vary) * corxy;
 
         //errGc
-        // G = x - y*z
-        // x = U*P ,  y=U  ,  z=P
-        //x: x[8] , y: x[0]*N , z: x[2]
-        double avgz = dataElasticAvg.getValue(2);
-        double varz = dataElasticErr.getValue(2) * dataElasticErr.getValue(2);
+        // G = <x> - <y> * <z>
+        // x = U*P/T2 ,  y=U/T  ,  z=P/T
+        //x: x[8] , y: x[0]*N/T , z: x[2]/T
+        double avgz = dataElasticAvg.getValue(2) / T;
+        double varz = dataElasticErr.getValue(2) * dataElasticErr.getValue(2) / T2;
         avgy = dataElasticAvg.getValue(0) * N / T;
         vary = dataElasticErr.getValue(0) * dataElasticErr.getValue(0) * N * N / T2;
         varx = dataElasticErr.getValue(8) * dataElasticErr.getValue(8);
@@ -301,19 +303,20 @@ public class SimLJProps extends Simulation {
         double corxz = dataElasticCov.getValue(2 * nd + 0) / Math.sqrt(dataElasticCov.getValue(2 * nd + 2) * dataElasticCov.getValue(0 * nd + 0));
         double coryz = dataElasticCov.getValue(0 * nd + 2) / Math.sqrt(dataElasticCov.getValue(0 * nd + 0) * dataElasticCov.getValue(2 * nd + 2));
         double errGc2 = varx + avgz * avgz * vary + avgy * avgy * varz - 2 * avgz * Math.sqrt(varx * vary) * corxy
-                - 2 * avgy * Math.sqrt(varx * varz) * corxz + 2 * avgy * avgz * Math.sqrt(vary * varz) * coryz;
+                - 2 * avgy * Math.sqrt(varx * varz) * corxz + 2 * avgy * avgz * Math.sqrt(vary * varz) * coryz ;
 
         //Gm
-        avgz = dataElasticAvg.getValue(3);
-        varz = dataElasticErr.getValue(3) * dataElasticErr.getValue(3);
+        avgz = dataElasticAvg.getValue(3) / T;
+        varz = dataElasticErr.getValue(3) * dataElasticErr.getValue(3) / T2;
         avgy = dataElasticAvg.getValue(1) * N / T;
-        vary = dataElasticErr.getValue(1) * dataElasticErr.getValue(1) * N * N / T2;
+        vary = dataElasticErr.getValue(1) * dataElasticErr.getValue(0) * N * N / T2;
         varx = dataElasticErr.getValue(9) * dataElasticErr.getValue(9);
         corxy = dataElasticCov.getValue(9 * nd + 1) / Math.sqrt(dataElasticCov.getValue(9 * nd + 9) * dataElasticCov.getValue(1 * nd + 1));
         corxz = dataElasticCov.getValue(3 * nd + 1) / Math.sqrt(dataElasticCov.getValue(3 * nd + 3) * dataElasticCov.getValue(1 * nd + 1));
         coryz = dataElasticCov.getValue(1 * nd + 3) / Math.sqrt(dataElasticCov.getValue(1 * nd + 1) * dataElasticCov.getValue(3 * nd + 3));
         double errGm2 = varx + avgz * avgz * vary + avgy * avgy * varz - 2 * avgz * Math.sqrt(varx * vary) * corxy
-                - 2 * avgy * Math.sqrt(varx * varz) * corxz + 2 * avgy * avgz * Math.sqrt(vary * varz) * coryz;
+                - 2 * avgy * Math.sqrt(varx * varz) * corxz + 2 * avgy * avgz * Math.sqrt(vary * varz) * coryz ;
+
 
 
         System.out.println("\n++++ First Derivatives ++++");
