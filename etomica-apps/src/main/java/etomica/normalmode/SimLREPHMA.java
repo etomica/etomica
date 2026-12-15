@@ -328,7 +328,7 @@ public class SimLREPHMA extends Simulation {
                 - 2 * avgy * Math.sqrt(varx * varz) * corxz + 2 * avgy * avgz * Math.sqrt(vary * varz) * coryz ;
 
 
-        // Unit conversion: kJ/mol and GPa
+        // Unit conversion: U: kJ/mol & Cv: J/mol-K & P,B: GPa & Gv: MPa/K
         double UcReal = 1e-3 * Constants.AVOGADRO * Joule.UNIT.fromSim(Uc);
         double errUcReal = 1e-3 * Constants.AVOGADRO * Joule.UNIT.fromSim(errUc);
         double UmReal = 1e-3 * Constants.AVOGADRO * Joule.UNIT.fromSim(Um);
@@ -348,10 +348,10 @@ public class SimLREPHMA extends Simulation {
         double BmReal = 1e-9 * Pascal.UNIT.fromSim(Bm);
         double errBmReal = 1e-9 * Pascal.UNIT.fromSim(Math.sqrt(errBm2));
         UnitRatio gvUnit = new UnitRatio(Pascal.UNIT, Kelvin.UNIT);
-        double GcReal = 1e-9 * gvUnit.fromSim(Gc);
-        double GmReal = 1e-9 * gvUnit.fromSim(Gm);
-        double errGcReal = 1e-9 * gvUnit.fromSim(Math.sqrt(errGc2));
-        double errGmReal = 1e-9 * gvUnit.fromSim(Math.sqrt(errGm2));
+        double GcReal = 1e-6 * gvUnit.fromSim(Gc);
+        double GmReal = 1e-6 * gvUnit.fromSim(Gm);
+        double errGcReal = 1e-6 * gvUnit.fromSim(Math.sqrt(errGc2));
+        double errGmReal = 1e-6 * gvUnit.fromSim(Math.sqrt(errGm2));
 
         System.out.println("\n++++ First Derivatives ++++");
         System.out.println("Uc " + UcReal + "  " + errUcReal + "   cor " + corUc + " (kJ/mol)");
@@ -360,12 +360,12 @@ public class SimLREPHMA extends Simulation {
         System.out.println("Pm " + PmReal + "  " + errPmReal + "   cor " + corPm + " (GPa)");
 
         System.out.println("\n ++++ Second Derivatives ++++");
-        System.out.println("Cvc " + CvcReal + "  " + errCvcReal + "  (kJ/mol-K)");
-        System.out.println("Cvm " + CvmReal + "  " + errCvmReal  + "  (kJ/mol-K)");
+        System.out.println("Cvc " + CvcReal + "  " + errCvcReal + "  (J/mol-K)");
+        System.out.println("Cvm " + CvmReal + "  " + errCvmReal  + "  (J/mol-K)");
         System.out.println("Bc " + BcReal + "  " + errBcReal + "  (GPa)");
         System.out.println("Bm " + BmReal + "  " + errBmReal + "  (GPa)");
-        System.out.println("Gc " + GcReal + "  " + errGcReal + "  (GPa/K)");
-        System.out.println("Gm " + GmReal + "  " + errGmReal + "  (GPa/K)");
+        System.out.println("Gc " + GcReal + "  " + errGcReal + "  (MPa/K)");
+        System.out.println("Gm " + GmReal + "  " + errGmReal + "  (MPa/K)");
 
         long endTime = System.currentTimeMillis();
         System.out.println("time (min) " + (endTime - startTime) / 1000.0 / 60.0);
