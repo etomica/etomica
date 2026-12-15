@@ -55,9 +55,9 @@ public class TransportCoefficients {
             params.numStepsIsothermal = 0;
             params.doSwap = true;
             params.potential = SimGlass.PotentialChoice.HS;
-            params.nA = 20;
-            params.nB = 20;
-            params.density = 0.2;
+            params.nA = 50;
+            params.nB = 50;
+            params.density = 0.8;
             params.D = 3;
             params.temperature = 1.0;
             params.numStepsEqIsothermal = 100000;
@@ -102,8 +102,8 @@ public class TransportCoefficients {
 
         long blocksize = params.numSteps / 100;
 
-        GlassProd.StepsState stepsState = new GlassProd.StepsState();
-        GlassProd.StepsState savedSteps = new GlassProd.StepsState();
+        StepsState stepsState = new StepsState();
+        StepsState savedSteps = new StepsState();
         int savedStage = 0; // last stage from previous run.  0 means no previous run
         // we need to know how far we got before reading glass.state so that we know what objects to try to read
         boolean haveSavedState = new File("glass.steps").exists();
@@ -404,6 +404,31 @@ public class TransportCoefficients {
 
         sim.integrator.getEventManager().addListener(configStorageMSD);
 
+
+
+
+
+
+
+
+
+
+
+        objects.add(pTensorAccumVisc);
+        if (gTensorAccumulator != null) {
+            objects.add(gTensorAccumulator);
+        }
+        objects.add(pAccumulator);
+        if (tAccumulator != null) {
+            objects.add(tAccumulator);
+            objects.add(accPE);
+        }
+        objects.add(configStorageMSD);
+        objects.add(meterMSD);
+        objects.add(meterMSDA);
+        if (params.nB>0) objects.add(meterMSDB);
+
+
         skipReset = false;
         if (params.numStepsEqIsothermal == 0 && params.numStepsIsothermal == 0 && haveSavedState && savedStage == 3) {
             // we started a production run previously
@@ -594,7 +619,7 @@ public class TransportCoefficients {
         }
     }
 
-    public static void saveObjects(GlassProd.StepsState steps, List<Statefull> objects) {
+    public static void saveObjects(StepsState steps, List<Statefull> objects) {
         try {
             FileWriter fw = new FileWriter("glass.steps");
             steps.saveState(fw);
