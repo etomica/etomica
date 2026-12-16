@@ -868,4 +868,8 @@ public class PotentialComputeEAM implements PotentialCompute {
             this.r2drho = r2drho;
         }
     }
+
+    public Box getBox() {
+        return this.box;
+    }
 }

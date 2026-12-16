@@ -69,10 +69,8 @@ public class SimLREPHMA extends Simulation {
         nCells = new int[]{nc, nc, nc};
         Basis basisFCC = new BasisCubicFcc();
         basis = new BasisBigCell(space, basisFCC, nCells);
-
         coordinateDefinition = new CoordinateDefinitionLeaf(box, primitive, basis, space);
         coordinateDefinition.initializeCoordinates(new int[]{1, 1, 1});
-
         NeighborListManager nbrs = new NeighborListManager(this.getSpeciesManager(), box, 2, 7.8, BondingInfo.noBonding());
         nbrs.setDoDownNeighbors(true); // needed for EAM
         potentialMaster = new PotentialComputeEAM(getSpeciesManager(), box, nbrs);
@@ -170,15 +168,17 @@ public class SimLREPHMA extends Simulation {
         System.out.println("steps " + steps + " stepsEq " + stepsEq + " stepsShort " + stepsShort);
         System.out.println("dt " + dt);
         System.out.println("gV  " + params.gV + "   gVV  " + params.gVV);
-        double kB = Constants.BOLTZMANN_K;
-        System.out.println("kB " + kB);
 
         MeterSolidHMAEAM meterElastic = new MeterSolidHMAEAM(sim.getSpace(), sim.potentialMaster, sim.coordinateDefinition, elasticParams, T);
-        double uLat = sim.potentialMaster.computeAll(true, meterElastic) / N;
+
+        double x0 = meterElastic.getData().getValue(0);
+        double x2 = meterElastic.getData().getValue(2);
+        double x6 = meterElastic.getData().getValue(6);
+        double uLat = x0;
+        double pLat = x2 - rho * T;
+        double bLat = x6 - rho * T + x2 * x2 * V / T;
         uLat = 1e-3 * Constants.AVOGADRO * Joule.UNIT.fromSim(uLat);
-        double pLat = sim.potentialMaster.getLastVirial() / 3.0 / V;
-        pLat = -1e-9 * Pascal.UNIT.fromSim(pLat);
-        double bLat = sim.potentialMaster.getLastVirial2() / V;
+        pLat = 1e-9 * Pascal.UNIT.fromSim(pLat);
         bLat = 1e-9 * Pascal.UNIT.fromSim(bLat);
         System.out.println();
         System.out.println("uLat " + uLat + " (kJ/mol)");
@@ -255,11 +255,11 @@ public class SimLREPHMA extends Simulation {
         double errPm = dataElasticErr.getValue(3);
         double corPm = dataElasticCor.getValue(3);
 
+        /** Second Derivatives*/
         // Cv = x - y^2
         // x = (x[4]*N)/N = x[4]
         // y^2 = (x[0]*N)^2/N/T2 = x[0]^2*N/T2
         // y = x[0] sqrt(N/T2)
-        /** Second Derivatives*/
         int nd = dataElasticAvg.getLength();
         double Cvc = dataElasticAvg.getValue(4) - dataElasticAvg.getValue(0) * dataElasticAvg.getValue(0) * N / T2;
         double Cvm = dataElasticAvg.getValue(5) - dataElasticAvg.getValue(1) * dataElasticAvg.getValue(1) * N / T2;
@@ -377,8 +377,8 @@ public class SimLREPHMA extends Simulation {
     public static class SimParams extends ParameterBase {
         public boolean isGraphic = !true;
         public double dt = 0.005;
-        public int N = 32;
-        public long steps = 10000;
+        public int N = 500;
+        public long steps = 1000;
         public double TK = 300;
         public double rho = 0.08502338387498792;
         //EAM: DB - rho = 0.08502338387498792
@@ -387,7 +387,7 @@ public class SimLREPHMA extends Simulation {
         //EAM: FB - rho=0.08502338387498792
 //        public double gV = 1.665191135820476;
 //        public double gVV = 1.744027161038234;
-        public boolean isSeed = false;
+        public boolean isSeed = !false;
         public Thermostat thermostat = Thermostat.andersen;
         public double gamma = 10;
     }

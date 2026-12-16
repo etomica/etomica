@@ -10,6 +10,8 @@ import etomica.data.*;
 import etomica.data.types.DataDoubleArray;
 import etomica.data.types.DataDoubleArray.DataInfoDoubleArray;
 import etomica.nbr.list.PotentialMasterList;
+import etomica.potential.compute.PotentialCompute;
+import etomica.potential.compute.PotentialComputeEAM;
 import etomica.space.Space;
 import etomica.space.Vector;
 import etomica.units.dimensions.Null;
@@ -28,7 +30,7 @@ public class MeterSolidHMAFD implements IDataSource {
     protected double gV, gVV, mV;
     protected Vector dri;
     protected final double T;
-    protected PotentialMasterList potentialMaster0, potentialMasterP, potentialMasterM;
+    protected PotentialCompute potentialMaster0, potentialMasterP, potentialMasterM;
     protected Vector[] rOrig;
     protected double scaleBetaM, scaleBetaP;
     protected double scaleVmAffine, scaleVpAffine, scaleVmHMA, scaleVpHMA;
@@ -38,7 +40,7 @@ public class MeterSolidHMAFD implements IDataSource {
     protected double uShift, pShift;
     protected double U_0;
 
-    public MeterSolidHMAFD(Space space, PotentialMasterList potentialMaster0, PotentialMasterList potentialMasterP, PotentialMasterList potentialMasterM, CoordinateDefinition coordinateDefinition, double T, double[] elasticParams, double debeta, double deV) {
+    public MeterSolidHMAFD(Space space, PotentialCompute potentialMaster0, PotentialCompute potentialMasterP, PotentialCompute potentialMasterM, CoordinateDefinition coordinateDefinition, double T, double[] elasticParams, double debeta, double deV) {
         int nData = 10;
         this.space = space;
         this.coordinateDefinition = coordinateDefinition;
@@ -46,9 +48,15 @@ public class MeterSolidHMAFD implements IDataSource {
         this.potentialMasterP = potentialMasterP;
         this.potentialMasterM = potentialMasterM;
         this.T = T;
-        this.box0 = potentialMaster0.getNeighborManager().getBox();
-        this.boxP = potentialMasterP.getNeighborManager().getBox();
-        this.boxM = potentialMasterM.getNeighborManager().getBox();
+        if (potentialMaster0 instanceof PotentialMasterList) {
+            this.box0 = ((PotentialMasterList) this.potentialMaster0).getNeighborManager().getBox();
+            this.boxP = ((PotentialMasterList) this.potentialMasterP).getNeighborManager().getBox();
+            this.boxM = ((PotentialMasterList) this.potentialMasterM).getNeighborManager().getBox();
+        } else if (potentialMaster0 instanceof PotentialComputeEAM) {
+            this.box0 = ((PotentialComputeEAM) this.potentialMaster0).getBox();
+            this.boxP = ((PotentialComputeEAM) this.potentialMasterP).getBox();
+            this.boxM = ((PotentialComputeEAM) this.potentialMasterM).getBox();
+        }
 
         data = new DataDoubleArray(nData);
         dataInfo = new DataInfoDoubleArray("stuff", Null.DIMENSION, new int[]{nData});
@@ -111,8 +119,8 @@ public class MeterSolidHMAFD implements IDataSource {
         double[] dUdeVm = dUdeVm();
         double T2 = T * T;
         //U
-        x[0] = U_0 - uShift;
-        x[1] = 3.0 * (N - 1.0) / 2.0 / beta  + dbUdebm[0] / beta - uShift;
+        x[0] = U_0 / N - uShift;
+        x[1] = 3.0 * (N - 1.0) / N / 2.0 / beta  + dbUdebm[0] / N / beta - uShift;
 
         //P
         x[2] = rho * T - dUdeVc[0] / V - pShift;
@@ -120,16 +128,16 @@ public class MeterSolidHMAFD implements IDataSource {
         x[3] = Pm  - pShift;
 
         //Cv
-        x[4] = x[0] * x[0] / T2;
-        x[5] = 3.0 / 2.0 * (N - 1.0) - dbUdebm[1] / (beta * beta * T2) + x[1] * x[1] /  T2;
+        x[4] = x[0] * x[0] * N / T2 ;
+        x[5] = 3.0 / 2.0 * (N - 1.0) / N - dbUdebm[1] / (N * beta * beta * T2) + x[1] * x[1] * N / T2;
 
         //B
         x[6] = dUdeVc[1] / V + rho * T - x[2] * x[2] * V / T;
         x[7] = dUdeVm[1] / V - 3.0 * (N - 1.0) / V * T * gVV  - x[3] * x[3] * V / T + T / V;
 
         // G
-        x[8] = rho + x[0] * x[2] / T2;
-        x[9] = dUdeVm[2] / (beta * V * T) + x[1] * x[3] / T2  + Pm / T;
+        x[8] = rho + x[0] * x[2] * N / T2;
+        x[9] = dUdeVm[2] / (beta * V * T) + x[1] * x[3] * N / T2  + Pm / T;
 
         return data;
     }

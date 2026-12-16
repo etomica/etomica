@@ -243,13 +243,11 @@ public class SimLJProps extends Simulation {
         double errPm = dataElasticErr.getValue(3);
         double corPm = dataElasticCor.getValue(3);
 
-
-
+        /** Second Derivatives*/
         // Cv = x - y^2
         // x = (x[4]*N)/N = x[4]
         // y^2 = (x[0]*N)^2/N/T2 = x[0]^2*N/T2
         // y = x[0] sqrt(N/T2)
-        /** Second Derivatives*/
         int nd = dataElasticAvg.getLength();
         double Cvc = dataElasticAvg.getValue(4) - dataElasticAvg.getValue(0) * dataElasticAvg.getValue(0) * N / T2;
         double Cvm = dataElasticAvg.getValue(5) - dataElasticAvg.getValue(1) * dataElasticAvg.getValue(1) * N / T2;
@@ -317,8 +315,6 @@ public class SimLJProps extends Simulation {
         double errGm2 = varx + avgz * avgz * vary + avgy * avgy * varz - 2 * avgz * Math.sqrt(varx * vary) * corxy
                 - 2 * avgy * Math.sqrt(varx * varz) * corxz + 2 * avgy * avgz * Math.sqrt(vary * varz) * coryz ;
 
-
-
         System.out.println("\n++++ First Derivatives ++++");
         System.out.println("Uc " + Uc + " " + errUc + "   cor " + corUc);
         System.out.println("Um " + Um + " " + errUm + "   cor " + corUm);
@@ -357,7 +353,7 @@ public class SimLJProps extends Simulation {
 //        public double rc = 2.8231080866430855;
 
         public boolean isGraphic = false;
-        public boolean isSeed = false;
+        public boolean isSeed = !false;
         public Thermostat thermostat = Thermostat.langevin;
         public double gamma = 10;
     }
