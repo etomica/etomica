@@ -14,7 +14,7 @@ import etomica.util.random.IRandom;
  * Walk-on-spheres walker outside a set of atoms (spheres or cubes), as used by ZENO.
  * <p>
  * Each step needs the distance from the walker to the nearest atom surface.  By default
- * this loops over all atoms.  With {@link #setUseGrid(boolean)} (spheres only) the atoms
+ * this loops over all atoms.  With {@link #setUseGrid(boolean)} the atoms
  * are put in a grid once per configuration and each query only looks at nearby cells,
  * which gives the same distance much faster for large molecules.  Atoms with the smallest
  * diameter go in the grid; larger atoms (such as the core of a star polymer) are few and
@@ -42,7 +42,8 @@ public class WalkerExterior {
     protected int nDirect, nGrid;
     protected double[] dirXYZ = new double[0], dirR = new double[0];   // atoms checked directly
     protected double[] gXYZ = new double[0];                            // grid atom centers, by cell
-    protected double gR;                                                // radius of grid atoms
+    protected double gR;                                                // radius of grid atoms (circumscribed sphere radius for cubes)
+    protected double gHalf;                                             // half the diameter (sphere) or edge length (cube) of grid atoms
     protected int[] cellStart = new int[0];                             // atoms of cell c: cellStart[c] .. cellStart[c+1]-1
     protected int[] atomCell = new int[0];
     protected final double[] gMin = new double[3], gH = new double[3], gHInv = new double[3];
@@ -68,11 +69,11 @@ public class WalkerExterior {
     }
 
     /**
-     * Use a grid for the nearest-atom search (spheres only).  The result is the same as
+     * Use a grid for the nearest-atom search (spheres or cubes).  The result is the same as
      * without the grid (to round-off), only faster for large molecules.
      */
     public void setUseGrid(boolean useGrid) {
-        if (useGrid && shape != Shape.SPHERE) throw new IllegalArgumentException("grid search only handles spheres");
+        if (useGrid && shape != Shape.SPHERE && shape != Shape.CUBE) throw new IllegalArgumentException("grid search doesn't handle shape " + shape);
         this.useGrid = useGrid;
         gridStale = true;
     }
@@ -99,7 +100,8 @@ public class WalkerExterior {
         int n = atoms.size();
         double sMin = Double.POSITIVE_INFINITY;
         for (IAtom a : atoms) sMin = Math.min(sMin, sigmaByType[a.getType().getIndex()]);
-        gR = 0.5 * sMin;
+        gHalf = 0.5 * sMin;
+        gR = shape == Shape.CUBE ? Math.sqrt(3.0) * gHalf : gHalf;
         nDirect = nGrid = 0;
         if (dirXYZ.length < 3 * n) {
             dirXYZ = new double[3 * n];
@@ -244,9 +246,81 @@ public class WalkerExterior {
         return best * best;
     }
 
+    /**
+     * Distance to the nearest atom surface (squared) for cubes, using the grid.  A cube's
+     * surface distance is between |p-c| - sqrt(3)a and |p-c| - a (a = half the edge length),
+     * so atoms with centers farther than best + sqrt(3)a (gR) cannot be nearest.
+     */
+    protected double findNearestPointGridCube(Vector position) {
+        if (gridStale) buildGrid();
+        double px = position.getX(0), py = position.getX(1), pz = position.getX(2);
+        double best2 = Double.POSITIVE_INFINITY;   // squared distance; sqrt is only taken when the bound shrinks
+        for (int i = 0; i < nDirect; i++) {
+            double a = dirR[i];
+            double dx = Math.max(Math.abs(dirXYZ[3 * i] - px) - a, 0);
+            double dy = Math.max(Math.abs(dirXYZ[3 * i + 1] - py) - a, 0);
+            double dz = Math.max(Math.abs(dirXYZ[3 * i + 2] - pz) - a, 0);
+            double d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 < best2) best2 = d2;
+        }
+        if (nGrid > 0) {
+            double a = gHalf;
+            double bound = Math.sqrt(best2) + gR;
+            double bound2 = bound * bound;
+            int cx = cellCoord(px, 0), cy = cellCoord(py, 1), cz = cellCoord(pz, 2);
+            int n0 = gNc[0], n1 = gNc[1], n2 = gNc[2];
+            int sMax = Math.max(n0, Math.max(n1, n2));
+            for (int s = 0; s < sMax; s++) {
+                if (s > 1) {
+                    double lb = (s - 1) * gMinH - gPad;
+                    if (lb > 0 && lb * lb >= bound2) break;
+                }
+                int ixLo = Math.max(cx - s, 0), ixHi = Math.min(cx + s, n0 - 1);
+                int iyLo = Math.max(cy - s, 0), iyHi = Math.min(cy + s, n1 - 1);
+                for (int ix = ixLo; ix <= ixHi; ix++) {
+                    double lo = gMin[0] + ix * gH[0] - gPad;
+                    double hi = lo + gH[0] + 2 * gPad;
+                    double ddx = px < lo ? lo - px : (px > hi ? px - hi : 0);
+                    double ddx2 = ddx * ddx;
+                    if (ddx2 >= bound2) continue;
+                    boolean xEdge = Math.abs(ix - cx) == s;
+                    for (int iy = iyLo; iy <= iyHi; iy++) {
+                        lo = gMin[1] + iy * gH[1] - gPad;
+                        hi = lo + gH[1] + 2 * gPad;
+                        double ddy = py < lo ? lo - py : (py > hi ? py - hi : 0);
+                        double dxy2 = ddx2 + ddy * ddy;
+                        if (dxy2 >= bound2) continue;
+                        boolean edge = xEdge || Math.abs(iy - cy) == s;
+                        int izStep = (edge || s == 0) ? 1 : 2 * s;
+                        for (int iz = cz - s; iz <= cz + s; iz += izStep) {
+                            if (iz < 0 || iz >= n2) continue;
+                            lo = gMin[2] + iz * gH[2] - gPad;
+                            hi = lo + gH[2] + 2 * gPad;
+                            double ddz = pz < lo ? lo - pz : (pz > hi ? pz - hi : 0);
+                            if (dxy2 + ddz * ddz >= bound2) continue;
+                            int c = (ix * n1 + iy) * n2 + iz;
+                            for (int j = cellStart[c], jEnd = cellStart[c + 1]; j < jEnd; j++) {
+                                double dx = Math.max(Math.abs(gXYZ[3 * j] - px) - a, 0);
+                                double dy = Math.max(Math.abs(gXYZ[3 * j + 1] - py) - a, 0);
+                                double dz = Math.max(Math.abs(gXYZ[3 * j + 2] - pz) - a, 0);
+                                double d2 = dx * dx + dy * dy + dz * dz;
+                                if (d2 < best2) {
+                                    best2 = d2;
+                                    bound = Math.sqrt(d2) + gR;
+                                    bound2 = bound * bound;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return best2;
+    }
+
     public double findNearestPoint(Vector position) {
         if (!useGrid) return findNearestPointAll(position);
-        double d2 = findNearestPointGrid(position);
+        double d2 = shape == Shape.CUBE ? findNearestPointGridCube(position) : findNearestPointGrid(position);
         if (debugCount > 0) {
             debugCount--;
             double d2All = findNearestPointAll(position);

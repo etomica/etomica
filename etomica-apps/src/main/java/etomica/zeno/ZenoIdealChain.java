@@ -38,16 +38,18 @@ public class ZenoIdealChain {
             ParseArgs.doParseArgs(params, args);
         }
         else {
-            params.numAtoms = 100;
-            params.steps = 500;
-            params.walks = 2000;
-            params.pForward = 0;
+            params.numAtoms = 1000;
+            params.steps = 100;
+            params.walks = 4000;
+            params.pForward = 0.5;
             params.pBack = 0;
         }
 
         System.out.println("number of atoms: "+params.numAtoms);
         System.out.println("steps: "+params.steps);
         System.out.println("walks: "+params.walks);
+        double pOrth = 1 - params.pForward - params.pBack;
+        System.out.println("bond probabilities: "+params.pBack+" "+pOrth+" "+params.pForward);
         Simulation sim = new Simulation(Space3D.getInstance());
         AtomType type = AtomType.simpleFromSim(sim);
         ISpecies species = new SpeciesBuilder(sim.getSpace())
@@ -65,10 +67,9 @@ public class ZenoIdealChain {
         integrator.getMoveManager().addMCMove(moveIdealChain);
 
         ActivityIntegrate ai = new ActivityIntegrate(integrator,params.steps);
-//        sim.getController().runActivityBlocking(ai);
-//        integrator.getMoveManager().removeMCMove(moveIdealChain);
 
         MeterZENO meterZENO = new MeterZENO(sim.box(), sim.getRandom(), new double[]{1}, false, WalkerExterior.Shape.CUBE);
+        meterZENO.walker.setUseGrid(true);
         meterZENO.setEigenvaluesForPade(true);
         meterZENO.setNumWalks(params.walks);
         AccumulatorAverageFixed accZENO = new AccumulatorAverageFixed(1);
@@ -76,6 +77,7 @@ public class ZenoIdealChain {
         integrator.getEventManager().addListener(pumpZENO);
 
         MeterZENO2 meterZENO2 = new MeterZENO2(sim.box(), sim.getRandom(), new double[]{1}, WalkerExterior.Shape.CUBE);
+        meterZENO.walker.setUseGrid(true);
         meterZENO2.setNumWalks(params.walks);
         AccumulatorAverageFixed accZENO2 = new AccumulatorAverageFixed(1);
         DataPumpListener pumpZENO2 = new DataPumpListener(meterZENO2, accZENO2);
@@ -88,7 +90,6 @@ public class ZenoIdealChain {
             simGraphic.makeAndDisplayFrame();
             return;
         }
-//        ActivityIntegrate ai =new ActivityIntegrate(integrator,params.steps);
         sim.getController().runActivityBlocking(ai);
 
         IData dataAvg = accZENO.getData(accZENO.AVERAGE);
