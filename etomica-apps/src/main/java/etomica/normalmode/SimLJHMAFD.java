@@ -45,12 +45,11 @@ public class SimLJHMAFD extends Simulation {
     public P2SoftSphericalTruncated potential;
     public SpeciesGeneral species;
 
-    public SimLJHMAFD(int N, double rho, double T, double rc, double dt, double deV, double seed, Thermostat thermostat, double gamma) {
+    public SimLJHMAFD(int N, double rho, double T, double rc, double dt, double deV, int[] seed, Thermostat thermostat, double gamma) {
         super(Space.getInstance(3));
-        if (seed != Double.POSITIVE_INFINITY) {
-            int seedInt = (int) seed;
-            setRandom(new RandomMersenneTwister(seedInt)); // random seed
-            System.out.println("seed " + seedInt);
+        if (seed != null) {
+            setRandom(new RandomMersenneTwister(seed)); // random seed
+            System.out.println("seed " + seed[0]);
         }
         species = SpeciesGeneral.monatomic(space, AtomType.simpleFromSim(this), true);
         addSpecies(species);
@@ -148,7 +147,7 @@ public class SimLJHMAFD extends Simulation {
         double T = params.T;
         double T2 = T * T;
         boolean isGraphic = params.isGraphic;
-        double seed = params.seed;
+        int[] seed = params.seed;
         double[] elasticParams = new double[2];
         elasticParams[0] = params.gV;
         elasticParams[1] = params.gVV;
@@ -364,7 +363,7 @@ public class SimLJHMAFD extends Simulation {
     public enum Thermostat {langevin, andersen};
 
     public static class SimLJPropsCijParam extends ParameterBase {
-        public double seed = Double.POSITIVE_INFINITY;
+        public int[] seed = null;
         public double dt = 0.005;
         public int N = 500;
         public double rho = 1.0;

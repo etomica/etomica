@@ -46,12 +46,11 @@ public class SimLJHMA extends Simulation {
     public SpeciesGeneral species;
     public P2SoftSphericalTruncated potential;
 
-    public SimLJHMA(int N, double rho, double T, double rc, double dt, double seed, Thermostat thermostat, double gamma) {
+    public SimLJHMA(int N, double rho, double T, double rc, double dt, int[] seed, Thermostat thermostat, double gamma) {
         super(Space.getInstance(3));
-        if (seed != Double.POSITIVE_INFINITY) {
-            int seedInt = (int) seed;
-            setRandom(new RandomMersenneTwister(seedInt)); // random seed
-            System.out.println("seed " + seedInt);
+        if (seed != null) {
+            setRandom(new RandomMersenneTwister(seed)); // random seed
+            System.out.println("seed " + seed[0]);
         }
 
         species = SpeciesGeneral.monatomic(space, AtomType.simpleFromSim(this), true);
@@ -109,7 +108,7 @@ public class SimLJHMA extends Simulation {
         SimOverlapParam params = new SimOverlapParam();
         ParseArgs.doParseArgs(params, args);
         boolean isGraphic = params.isGraphic;
-        double seed = params.seed;
+        int[] seed = params.seed;
         double rho = params.rho;
         long steps = params.steps;
         long stepsEq = params.steps / 10;
@@ -340,7 +339,7 @@ public class SimLJHMA extends Simulation {
      * Inner class for parameters understood by the HSMD3D constructor
      */
     public static class SimOverlapParam extends ParameterBase {
-        public double seed = Double.POSITIVE_INFINITY;
+        public int[] seed = null;
         public double dt = 0.005;
         public int N = 500;
         public double rho = 1.0;

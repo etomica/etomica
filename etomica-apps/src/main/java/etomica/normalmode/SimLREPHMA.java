@@ -55,12 +55,11 @@ public class SimLREPHMA extends Simulation {
     public Primitive primitive;
     public PotentialComputeEAM potentialMaster;
 
-    public SimLREPHMA(int N, double T, double rho, double dt, double seed, Thermostat thermostat, double gamma) {
+    public SimLREPHMA(int N, double T, double rho, double dt, int[] seed, Thermostat thermostat, double gamma) {
         super(Space.getInstance(3));
-        if (seed != Double.POSITIVE_INFINITY) {
-            int seedInt = (int) seed;
-            setRandom(new RandomMersenneTwister(seedInt)); // random seed
-            System.out.println("seed " + seedInt);
+        if (seed != null) {
+            setRandom(new RandomMersenneTwister(seed)); // random seed
+            System.out.println("seed " + seed[0]);
         }
         species = SpeciesGeneral.monatomic(space, AtomType.element(Copper.INSTANCE), true);
         addSpecies(species);
@@ -113,7 +112,7 @@ public class SimLREPHMA extends Simulation {
         final long startTime = System.currentTimeMillis();
         SimParams params = new SimParams();
         ParseArgs.doParseArgs(params, args);
-        double seed = params.seed;
+        int[] seed = params.seed;
         int N = params.N;
         double rho = params.rho;
         double T = Kelvin.UNIT.toSim(params.T);
@@ -378,7 +377,7 @@ public class SimLREPHMA extends Simulation {
     public enum Thermostat {langevin, andersen};
 
     public static class SimParams extends ParameterBase {
-        public double seed = Double.POSITIVE_INFINITY;
+        public int[] seed = null;
         public boolean isGraphic = !true;
         public double dt = 0.005;
         public int N = 500;
