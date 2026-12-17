@@ -1202,7 +1202,7 @@ public class VirialjackCell {
         public double boxLength = 10;
         public double sigmaHSRef = 0;
         /** energies from PotentialMoleculePairStar (incremental updates) instead of cell lists */
-        public boolean incremental = false;
+        public boolean incremental = true;
         /** with incremental: compare this many incremental calculations (per box) with full ones */
         public long debugIncremental = 0;
         /** start both boxes from name.pos (e.g. a relaxed configuration from VirialjackCellTarget),

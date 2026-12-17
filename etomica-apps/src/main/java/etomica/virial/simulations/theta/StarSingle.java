@@ -24,7 +24,6 @@ import etomica.data.types.DataVector;
 import etomica.graphics.*;
 import etomica.integrator.IntegratorListenerAction;
 import etomica.integrator.IntegratorMC;
-import etomica.integrator.mcmove.MCMoveStepTracker;
 import etomica.potential.*;
 import etomica.potential.compute.*;
 import etomica.simulation.Simulation;
@@ -43,8 +42,6 @@ import etomica.util.collections.IntArrayList;
 import etomica.util.random.RandomMersenneTwister;
 import etomica.virial.mcmove.MCMoveClusterAngle;
 import etomica.virial.mcmove.MCMoveClusterAngleMulti;
-import etomica.virial.mcmove.MCMoveClusterStretch;
-import etomica.virial.simulations.theta.MCMoveClusterShuffle;
 
 import java.awt.*;
 import java.util.ArrayList;
@@ -56,7 +53,7 @@ import etomica.zeno.WalkerExterior;
 
 
 
-public class VirialStarSingle {
+public class StarSingle {
 
     public static void main(String[] args) {
         VirialStarParams params = new VirialStarParams();
@@ -144,6 +141,11 @@ public class VirialStarSingle {
 
         Simulation sim = new Simulation(Space3D.getInstance(), sm);
        //debug //sim.setRandom(new RandomMersenneTwister(1));
+        if (params.seed != 0) {
+            // fixed seed, for reproducible runs (e.g. to compare code versions step by step)
+            sim.setRandom(new RandomMersenneTwister(params.seed));
+            System.out.println("random seed set to " + params.seed);
+        }
         sim.makeBox(new BoundaryRectangularNonperiodic(space));
         sim.box().setNMolecules(species, 1);
 
@@ -175,7 +177,18 @@ public class VirialStarSingle {
 
             };
         }
-        PotentialComputePair pcPair = new PotentialComputePair(sm, sim.box(), nbrManager, pTarget.getAtomPotentials());
+        PotentialComputePair pcPair;
+        PotentialComputePairIncremental pcIncremental = null;
+        if (params.incremental && !ideal) {
+            // same energies, updated from the moved atoms instead of summing all pairs (see class)
+            pcIncremental = new PotentialComputePairIncremental(sm, sim.box(), nbrManager, pTarget.getAtomPotentials(), bondingInfo);
+            pcIncremental.debugCount = params.incrementalDebug;
+            pcPair = pcIncremental;
+        }
+        else {
+            pcPair = new PotentialComputePair(sm, sim.box(), nbrManager, pTarget.getAtomPotentials());
+        }
+        System.out.println("incremental energy: " + (pcIncremental != null) + ", ZENO grid search: " + params.zenoGrid);
         PotentialComputeAggregate pc = new PotentialComputeAggregate(pmBonding, pcPair);
 
         IntegratorMC integrator = new IntegratorMC(pc, sim.getRandom(), temperature, sim.box());
@@ -360,6 +373,7 @@ public class VirialStarSingle {
                     + " ZENO samples; increase zenoPilotSteps or decrease zenoInterval");
             MeterZENO2 pilotZeno = new MeterZENO2(sim.box(), sim.getRandom(), new double[]{params.coreSigma, 1.0}, WalkerExterior.Shape.SPHERE);
             pilotZeno.setNumWalks(w0);
+            pilotZeno.walker.setUseGrid(params.zenoGrid);
             AccumulatorAverageFixed accPilot = new AccumulatorAverageFixed(Math.max(1, nPilot / 20));
             DataPumpListener pumpPilot = new DataPumpListener(pilotZeno, accPilot, params.zenoInterval);
             integrator.getEventManager().addListener(pumpPilot);
@@ -440,6 +454,7 @@ public class VirialStarSingle {
         if (params.zeno2) {
             meterZeno2 = new MeterZENO2(sim.box(), sim.getRandom(), zenoSigma, WalkerExterior.Shape.SPHERE);
             meterZeno2.setNumWalks(zenoWalks);   // must be even
+            meterZeno2.walker.setUseGrid(params.zenoGrid);
             meterZeno2.setMassByType(massByType);
             meterZeno2.setChargeBinWidth(params.chargeBinWidth);
             meterZeno = meterZeno2;
@@ -450,6 +465,7 @@ public class VirialStarSingle {
             meterZeno1 = new MeterZENO(sim.box(), sim.getRandom(), zenoSigma, false, WalkerExterior.Shape.SPHERE);
             meterZeno1.setEigenvaluesForPade(true);
             meterZeno1.setNumWalks(zenoWalks);
+            meterZeno1.walker.setUseGrid(params.zenoGrid);
             meterZeno1.setMassByType(massByType);
             meterZeno1.setChargeBinWidth(params.chargeBinWidth);
             meterZeno = meterZeno1;
@@ -698,6 +714,11 @@ public class VirialStarSingle {
             System.err.println("Warning: Could not write to charge.csv: " + e.getMessage());
         }
         System.out.println("charge check: total charge " + totalCharge + " vs Rh " + avgRh);
+        if (pcIncremental != null) {
+            System.out.println("incremental energy: " + pcIncremental.numIncremental + " updates (avg " +
+                    (pcIncremental.numIncremental > 0 ? pcIncremental.sumMoved / (double) pcIncremental.numIncremental : 0) +
+                    " moved atoms), " + pcIncremental.numUnchanged + " unchanged, " + pcIncremental.numFull + " full sums");
+        }
         System.out.println("time: "+(t3-t2)/1e9);
     }
 
@@ -715,8 +736,16 @@ public class VirialStarSingle {
         public double chargeBinWidth = 0.1;   // bin width (sigma units) for charge distribution
         /** use MeterZENO2 (simplified formulation, with bias estimate; zenoWalks must be even) instead of MeterZENO */
         public boolean zeno2 = false;
+        /** compute energies incrementally from the moved atoms (PotentialComputePairIncremental) */
+        public boolean incremental = true;
+        /** check this many incremental energies against a full sum (throws on mismatch) */
+        public long incrementalDebug = 0;
+        /** use a grid for the ZENO nearest-atom search (same results, faster for large stars) */
+        public boolean zenoGrid = true;
+        /** random seed (0 = random seeds); only for testing, never reuse one seed for production runs */
+        public int seed = 0;
         /** choose the number of ZENO walks from a short trial run (turns on zeno2); zenoWalks is the starting guess */
-        public boolean zenoAutoWalks = false;
+        public boolean zenoAutoWalks = true;
         /** auto walks: the bias may be at most this fraction of the final error bar */
         public double zenoBiasTol = 0.1;
         /** auto walks: length of the trial run in MC steps (-1 = numSteps/10) */

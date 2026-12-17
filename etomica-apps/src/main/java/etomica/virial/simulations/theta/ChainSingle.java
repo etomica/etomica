@@ -13,7 +13,6 @@ import etomica.data.DataPumpListener;
 import etomica.data.IData;
 import etomica.data.meter.MeterRadiusGyration;
 import etomica.data.types.DataGroup;
-import etomica.graphics.ColorSchemeRandom;
 import etomica.graphics.DisplayBox;
 import etomica.graphics.DisplayBoxCanvasG3DSys;
 import etomica.graphics.SimulationGraphic;
@@ -48,7 +47,7 @@ import etomica.zeno.WalkerExterior;
 /**
  * Single-molecule calculations for input into theta temperature calculations
  */
-public class VirialChainSingle {
+public class ChainSingle {
 
     private static int[] MeterRadiusGyration;
 
@@ -153,6 +152,11 @@ public class VirialChainSingle {
         }
 
         Simulation sim = new Simulation(Space3D.getInstance(), sm);
+        if (params.seed != 0) {
+            // fixed seed, for reproducible runs (e.g. to compare code versions step by step)
+            sim.setRandom(new etomica.util.random.RandomMersenneTwister(params.seed));
+            System.out.println("random seed set to " + params.seed);
+        }
         sim.makeBox(new BoundaryRectangularNonperiodic(space));
         sim.box().setNMolecules(species, 1);
 
@@ -184,7 +188,18 @@ public class VirialChainSingle {
 
             };
         }
-        PotentialComputePair pcPair = new PotentialComputePair(sm, sim.box(), nbrManager, pTarget.getAtomPotentials());
+        PotentialComputePair pcPair;
+        PotentialComputePairIncremental pcIncremental = null;
+        if (params.incremental && !ideal) {
+            // same energies, updated from the moved atoms instead of summing all pairs (see class)
+            pcIncremental = new PotentialComputePairIncremental(sm, sim.box(), nbrManager, pTarget.getAtomPotentials(), bondingInfo);
+            pcIncremental.debugCount = params.incrementalDebug;
+            pcPair = pcIncremental;
+        }
+        else {
+            pcPair = new PotentialComputePair(sm, sim.box(), nbrManager, pTarget.getAtomPotentials());
+        }
+        System.out.println("incremental energy: " + (pcIncremental != null) + ", ZENO grid search: " + params.zenoGrid);
         PotentialComputeAggregate pc = new PotentialComputeAggregate(pmBonding, pcPair);
 
         IntegratorMC integrator = new IntegratorMC(pc, sim.getRandom(), temperature, sim.box());
@@ -263,6 +278,7 @@ public class VirialChainSingle {
                     + " ZENO samples; increase zenoPilotSteps or decrease zenoInterval");
             MeterZENO2 pilotZeno = new MeterZENO2(sim.box(), sim.getRandom(), zenoSigma, WalkerExterior.Shape.SPHERE);
             pilotZeno.setNumWalks(w0);
+            pilotZeno.walker.setUseGrid(params.zenoGrid);
             AccumulatorAverageFixed accPilot = new AccumulatorAverageFixed(Math.max(1, nPilot / 20));
             DataPumpListener pumpPilot = new DataPumpListener(pilotZeno, accPilot, params.zenoInterval);
             integrator.getEventManager().addListener(pumpPilot);
@@ -319,6 +335,7 @@ public class VirialChainSingle {
         if (params.zeno2) {
             meterZeno2 = new MeterZENO2(sim.box(), sim.getRandom(), zenoSigma, WalkerExterior.Shape.SPHERE);
             meterZeno2.setNumWalks(zenoWalks);   // must be even
+            meterZeno2.walker.setUseGrid(params.zenoGrid);
             meterZeno2.setChargeBinWidth(params.chargeBinWidth);
             meterZeno = meterZeno2;
             iZenoRh = 0;
@@ -328,6 +345,7 @@ public class VirialChainSingle {
             meterZeno1 = new MeterZENO(sim.box(), sim.getRandom(), zenoSigma, false, WalkerExterior.Shape.SPHERE);
             meterZeno1.setEigenvaluesForPade(true);
             meterZeno1.setNumWalks(zenoWalks);
+            meterZeno1.walker.setUseGrid(params.zenoGrid);
             meterZeno1.setChargeBinWidth(params.chargeBinWidth);
             meterZeno = meterZeno1;
             iZenoRh = 0;
@@ -435,7 +453,11 @@ public class VirialChainSingle {
 
         long t2 = System.nanoTime();
 
-
+        if (pcIncremental != null) {
+            System.out.println("incremental energy: " + pcIncremental.numIncremental + " updates (avg " +
+                    (pcIncremental.numIncremental > 0 ? pcIncremental.sumMoved / (double) pcIncremental.numIncremental : 0) +
+                    " moved atoms), " + pcIncremental.numUnchanged + " unchanged, " + pcIncremental.numFull + " full sums");
+        }
         System.out.println("time: "+(t2-t1)/1e9);
     }
 
@@ -462,7 +484,7 @@ public class VirialChainSingle {
         /** use MeterZENO2 (simplified formulation, with bias estimate; zenoWalks must be even) instead of MeterZENO */
         public boolean zeno2 = false;
         /** choose the number of ZENO walks from a short trial run (turns on zeno2); zenoWalks is the starting guess */
-        public boolean zenoAutoWalks = false;
+        public boolean zenoAutoWalks = true;
         /** auto walks: the bias may be at most this fraction of the final error bar */
         public double zenoBiasTol = 0.1;
         /** auto walks: length of the trial run in MC steps (-1 = numSteps/10) */
@@ -470,6 +492,13 @@ public class VirialChainSingle {
         /** auto walks: smallest and largest number of walks allowed */
         public long zenoWalksMin = 1000;
         public long zenoWalksMax = 1000000;
-
+        /** compute energies incrementally from the moved atoms (PotentialComputePairIncremental) */
+        public boolean incremental = true;
+        /** check this many incremental energies against a full sum (throws on mismatch) */
+        public long incrementalDebug = 0;
+        /** use a grid for the ZENO nearest-atom search (same results, faster for large chains) */
+        public boolean zenoGrid = true;
+        /** random seed (0 = random seeds); only for testing, never reuse one seed for production runs */
+        public int seed = 0;
     }
 }
