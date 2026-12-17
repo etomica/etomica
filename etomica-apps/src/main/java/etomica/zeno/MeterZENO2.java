@@ -50,6 +50,7 @@ public class MeterZENO2 implements IDataSource {
     protected WalkerExterior.Shape shape;
     protected long numSteps;
     protected double[] biasSum;
+    protected boolean fixedBoundingSphere = false;
 
     public MeterZENO2(Box box, IRandom random, double[] sigmaByType, WalkerExterior.Shape shape) {
         this.box = box;
@@ -72,6 +73,15 @@ public class MeterZENO2 implements IDataSource {
 
         this.shape = shape;
         biasSum = new double[7];
+    }
+
+    public void setBoundingSphere(Vector center, double radius) {
+        if (radius == 0) {
+            fixedBoundingSphere = false;
+            return;
+        }
+        walker.setBoundingSphere(center, radius);
+        fixedBoundingSphere = true;
     }
 
     public void resetBoundingSphere() {
@@ -159,7 +169,12 @@ public class MeterZENO2 implements IDataSource {
     }
 
     public IData getData() {
-        resetBoundingSphere();
+        if (!fixedBoundingSphere) {
+            resetBoundingSphere();
+        }
+        else if (walker.getUseGrid()) {
+            walker.invalidateGrid();
+        }
         if (chargeBinWidth > 0) {
             computeCOM();
             chargeConfs++;

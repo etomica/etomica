@@ -58,6 +58,8 @@ public class MeterZENO implements IAction, IDataSource {
     protected final boolean doEq21;
     protected WalkerExterior.Shape shape;
 
+    protected boolean fixedBoundingSphere;
+
     public MeterZENO(Box box, IRandom random, double[] sigmaByType, boolean doEq21, WalkerExterior.Shape shape) {
         this.box = box;
         this.random = random;
@@ -92,7 +94,12 @@ public class MeterZENO implements IAction, IDataSource {
     }
 
     public void setBoundingSphere(Vector center, double radius) {
+        if (radius == 0) {
+            fixedBoundingSphere = false;
+            return;
+        }
         walker.setBoundingSphere(center, radius);
+        fixedBoundingSphere = true;
     }
 
     public void resetBoundingSphere() {
@@ -466,7 +473,12 @@ public class MeterZENO implements IAction, IDataSource {
     @Override
     public IData getData() {
         reset();
-        resetBoundingSphere();
+        if (!fixedBoundingSphere) {
+            resetBoundingSphere();
+        }
+        else if (walker.getUseGrid()) {
+            walker.invalidateGrid();
+        }
         double bsr = walker.boundingSphereRadius;
         if (bsr > maxR) {
             maxR = bsr;
