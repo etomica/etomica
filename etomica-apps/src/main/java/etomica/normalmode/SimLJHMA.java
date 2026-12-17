@@ -28,16 +28,13 @@ import etomica.space.Boundary;
 import etomica.space.BoundaryRectangularPeriodic;
 import etomica.space.Space;
 import etomica.species.SpeciesGeneral;
-import etomica.units.Joule;
-import etomica.units.Pascal;
-import etomica.util.Constants;
 import etomica.util.ParameterBase;
 import etomica.util.ParseArgs;
 import etomica.util.random.RandomMersenneTwister;
 
 import java.awt.*;
 
-public class SimLJProps extends Simulation {
+public class SimLJHMA extends Simulation {
     public final CoordinateDefinition coordinateDefinition;
     public IntegratorMD integrator;
     public Box box;
@@ -49,9 +46,14 @@ public class SimLJProps extends Simulation {
     public SpeciesGeneral species;
     public P2SoftSphericalTruncated potential;
 
-    public SimLJProps(int N, double rho, double T, double rc, double dt, boolean isSeed, Thermostat thermostat, double gamma) {
+    public SimLJHMA(int N, double rho, double T, double rc, double dt, double seed, Thermostat thermostat, double gamma) {
         super(Space.getInstance(3));
-        if (isSeed) setRandom(new RandomMersenneTwister(1)); // random seed
+        if (seed != Double.POSITIVE_INFINITY) {
+            int seedInt = (int) seed;
+            setRandom(new RandomMersenneTwister(seedInt)); // random seed
+            System.out.println("seed " + seedInt);
+        }
+
         species = SpeciesGeneral.monatomic(space, AtomType.simpleFromSim(this), true);
         addSpecies(species);
         double L = Math.pow(4.0 / rho, 1.0 / 3.0);
@@ -107,7 +109,7 @@ public class SimLJProps extends Simulation {
         SimOverlapParam params = new SimOverlapParam();
         ParseArgs.doParseArgs(params, args);
         boolean isGraphic = params.isGraphic;
-        boolean isSeed = params.isSeed;
+        double seed = params.seed;
         double rho = params.rho;
         long steps = params.steps;
         long stepsEq = params.steps / 10;
@@ -126,7 +128,7 @@ public class SimLJProps extends Simulation {
         double T2 = T * T;
         double rc = params.rc;
 
-        final SimLJProps sim = new SimLJProps(N, rho, T, rc, dt, isSeed, thermostat, gamma);
+        final SimLJHMA sim = new SimLJHMA(N, rho, T, rc, dt, seed, thermostat, gamma);
         double V = sim.box.getBoundary().volume();
 
         System.out.println("N " + N + " V " + V + " L " + Math.pow(V, 1.0 / 3.0));
@@ -134,7 +136,6 @@ public class SimLJProps extends Simulation {
         System.out.println("rc " + rc);
         System.out.println("steps " + steps + " stepsEq " + stepsEq + " stepsShort " + stepsShort);
         System.out.println("dt " + dt);
-        System.out.println("isSeed " + isSeed);
         System.out.println("\nHMA Elastic Parameters");
         System.out.println("gV  " + params.gV + " gVV  " + params.gVV);
 
@@ -339,6 +340,7 @@ public class SimLJProps extends Simulation {
      * Inner class for parameters understood by the HSMD3D constructor
      */
     public static class SimOverlapParam extends ParameterBase {
+        public double seed = Double.POSITIVE_INFINITY;
         public double dt = 0.005;
         public int N = 500;
         public double rho = 1.0;
@@ -353,7 +355,6 @@ public class SimLJProps extends Simulation {
 //        public double rc = 2.8231080866430855;
 
         public boolean isGraphic = false;
-        public boolean isSeed = !false;
         public Thermostat thermostat = Thermostat.langevin;
         public double gamma = 10;
     }

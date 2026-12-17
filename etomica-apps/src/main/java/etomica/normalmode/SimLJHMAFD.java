@@ -4,18 +4,28 @@ import etomica.action.activity.ActivityIntegrate;
 import etomica.atom.AtomType;
 import etomica.atom.IAtom;
 import etomica.box.Box;
-import etomica.data.*;
+import etomica.data.AccumulatorAverageCovariance;
+import etomica.data.DataPumpListener;
+import etomica.data.DataSourceCountSteps;
+import etomica.data.IData;
 import etomica.graphics.ColorScheme;
 import etomica.graphics.DisplayTextBox;
 import etomica.graphics.SimulationGraphic;
 import etomica.integrator.IntegratorLangevin;
 import etomica.integrator.IntegratorMD;
 import etomica.integrator.IntegratorVelocityVerlet;
-import etomica.lattice.crystal.*;
+import etomica.lattice.crystal.Basis;
+import etomica.lattice.crystal.BasisCubicFcc;
+import etomica.lattice.crystal.Primitive;
+import etomica.lattice.crystal.PrimitiveCubic;
 import etomica.nbr.list.PotentialMasterList;
-import etomica.potential.*;
+import etomica.potential.BondingInfo;
+import etomica.potential.P2LennardJones;
+import etomica.potential.P2SoftSphericalTruncated;
 import etomica.simulation.Simulation;
-import etomica.space.*;
+import etomica.space.Boundary;
+import etomica.space.BoundaryRectangularPeriodic;
+import etomica.space.Space;
 import etomica.species.SpeciesGeneral;
 import etomica.util.ParameterBase;
 import etomica.util.ParseArgs;
@@ -23,7 +33,7 @@ import etomica.util.random.RandomMersenneTwister;
 
 import java.awt.*;
 
-public class SimLJPropsFD extends Simulation {
+public class SimLJHMAFD extends Simulation {
     public CoordinateDefinitionLeaf coordinateDefinition, coordinateDefinitionP, coordinateDefinitionM;
     public IntegratorMD integrator;
     public Box box, boxP, boxM;
@@ -35,9 +45,13 @@ public class SimLJPropsFD extends Simulation {
     public P2SoftSphericalTruncated potential;
     public SpeciesGeneral species;
 
-    public SimLJPropsFD(int N, double rho, double T, double rc, double dt, double deV, boolean isSeed, Thermostat thermostat, double gamma) {
+    public SimLJHMAFD(int N, double rho, double T, double rc, double dt, double deV, double seed, Thermostat thermostat, double gamma) {
         super(Space.getInstance(3));
-        if (isSeed) setRandom(new RandomMersenneTwister(1)); // random seed
+        if (seed != Double.POSITIVE_INFINITY) {
+            int seedInt = (int) seed;
+            setRandom(new RandomMersenneTwister(seedInt)); // random seed
+            System.out.println("seed " + seedInt);
+        }
         species = SpeciesGeneral.monatomic(space, AtomType.simpleFromSim(this), true);
         addSpecies(species);
         double L = Math.pow(4.0 / rho, 1.0 / 3.0);
@@ -134,12 +148,12 @@ public class SimLJPropsFD extends Simulation {
         double T = params.T;
         double T2 = T * T;
         boolean isGraphic = params.isGraphic;
-        boolean isSeed = params.isSeed;
+        double seed = params.seed;
         double[] elasticParams = new double[2];
         elasticParams[0] = params.gV;
         elasticParams[1] = params.gVV;
 
-        final SimLJPropsFD sim = new SimLJPropsFD(N, rho, T, rc, dt, deV, isSeed, thermostat, gamma);
+        final SimLJHMAFD sim = new SimLJHMAFD(N, rho, T, rc, dt, deV, seed, thermostat, gamma);
         double V = sim.box.getBoundary().volume();
 
         System.out.println("N " + N + " V " + V + " L " + Math.pow(V, 1.0 / 3.0));
@@ -148,7 +162,6 @@ public class SimLJPropsFD extends Simulation {
         System.out.println("steps " + steps + " stepsEq " + stepsEq + " stepsShort " + stepsShort);
         System.out.println("dt " + dt);
         System.out.println("thermoatst: " + thermostat);
-        System.out.println("isSeed " + isSeed);
 
         System.out.println("\nHMA Elastic Parameters");
         System.out.println("gV  " + params.gV + " gVV  " + params.gVV);
@@ -351,6 +364,7 @@ public class SimLJPropsFD extends Simulation {
     public enum Thermostat {langevin, andersen};
 
     public static class SimLJPropsCijParam extends ParameterBase {
+        public double seed = Double.POSITIVE_INFINITY;
         public double dt = 0.005;
         public int N = 500;
         public double rho = 1.0;
@@ -365,7 +379,6 @@ public class SimLJPropsFD extends Simulation {
 //        public double rc = 2.8231080866430855;
 
         public boolean isGraphic = false;
-        public boolean isSeed = !false;
         public Thermostat thermostat = Thermostat.langevin;
         public double gamma = 10;
         public double debeta = 1e-4;

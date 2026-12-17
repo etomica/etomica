@@ -55,9 +55,13 @@ public class SimLREPHMA extends Simulation {
     public Primitive primitive;
     public PotentialComputeEAM potentialMaster;
 
-    public SimLREPHMA(int N, double T, double rho, double dt, boolean isSeed, Thermostat thermostat, double gamma) {
+    public SimLREPHMA(int N, double T, double rho, double dt, double seed, Thermostat thermostat, double gamma) {
         super(Space.getInstance(3));
-        if (isSeed) setRandom(new RandomMersenneTwister(1)); // random seed
+        if (seed != Double.POSITIVE_INFINITY) {
+            int seedInt = (int) seed;
+            setRandom(new RandomMersenneTwister(seedInt)); // random seed
+            System.out.println("seed " + seedInt);
+        }
         species = SpeciesGeneral.monatomic(space, AtomType.element(Copper.INSTANCE), true);
         addSpecies(species);
         double L = Math.pow(4.0 / rho, 1.0 / 3.0);
@@ -109,10 +113,10 @@ public class SimLREPHMA extends Simulation {
         final long startTime = System.currentTimeMillis();
         SimParams params = new SimParams();
         ParseArgs.doParseArgs(params, args);
-        boolean isSeed = params.isSeed;
+        double seed = params.seed;
         int N = params.N;
         double rho = params.rho;
-        double T = Kelvin.UNIT.toSim(params.TK);
+        double T = Kelvin.UNIT.toSim(params.T);
         double T2 = T * T;
         boolean isGraphic = params.isGraphic;
         long steps = params.steps;
@@ -125,7 +129,7 @@ public class SimLREPHMA extends Simulation {
         elasticParams[0] = params.gV;
         elasticParams[1] = params.gVV;
 
-        SimLREPHMA sim = new SimLREPHMA(N, T, rho, dt, isSeed, thermostat, gamma);
+        SimLREPHMA sim = new SimLREPHMA(N, T, rho, dt, seed, thermostat, gamma);
         double V = sim.box.getBoundary().volume();
 
         if (isGraphic) {
@@ -162,9 +166,8 @@ public class SimLREPHMA extends Simulation {
         }
 
         System.out.println();
-        System.out.println("isSeed " + isSeed);
         System.out.println("N " + N + "  V " + V + "  L " + Math.pow(V, 1.0 / 3.0));
-        System.out.println("rho " + rho + "     T(K) " + params.TK);
+        System.out.println("rho " + rho + "     T(K) " + params.T);
         System.out.println("steps " + steps + " stepsEq " + stepsEq + " stepsShort " + stepsShort);
         System.out.println("dt " + dt);
         System.out.println("gV  " + params.gV + "   gVV  " + params.gVV);
@@ -375,19 +378,19 @@ public class SimLREPHMA extends Simulation {
     public enum Thermostat {langevin, andersen};
 
     public static class SimParams extends ParameterBase {
+        public double seed = Double.POSITIVE_INFINITY;
         public boolean isGraphic = !true;
         public double dt = 0.005;
         public int N = 500;
         public long steps = 1000;
-        public double TK = 300;
+        public double T = 300;
         public double rho = 0.08502338387498792;
         //EAM: DB - rho = 0.08502338387498792
         public double gV = 1.404500637647537;
         public double gVV = 3.131965483325428;
         //EAM: FB - rho=0.08502338387498792
-//        public double gV = 1.665191135820476;
-//        public double gVV = 1.744027161038234;
-        public boolean isSeed = !false;
+        //        public double gV = 1.665191135820476;
+        //        public double gVV = 1.744027161038234;
         public Thermostat thermostat = Thermostat.andersen;
         public double gamma = 10;
     }
