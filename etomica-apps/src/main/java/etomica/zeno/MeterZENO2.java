@@ -30,9 +30,9 @@ public class MeterZENO2 implements IDataSource {
     public WalkerExterior walker;
     protected long numWalks;
     protected IRandom random;
-    protected Vector uSum;
-    protected Vector vSum;
-    protected Tensor wSum;
+    protected Vector sSum;
+    protected Vector eSum;
+    protected Tensor seSum;
     double[] sigmaByType;
     // --- charge distribution P(r) (Mansfield & Douglas 2002) ---
     // Each hit adds charge R/numWalks to the bin at its distance from the COM,
@@ -60,9 +60,9 @@ public class MeterZENO2 implements IDataSource {
         double boundingSphereRadius = bs.radius;
 
         this.walker = new WalkerExterior(box, sigmaByType, random, boundingSphereRadius, boundingSphereCenter, shape);
-        this.uSum = new Vector3D();
-        this.vSum = new Vector3D();
-        this.wSum = new Tensor3D();
+        this.sSum = new Vector3D();
+        this.eSum = new Vector3D();
+        this.seSum = new Tensor3D();
         this.sigmaByType = sigmaByType;
 
         // hydrodynamic radius, intrinsic conductivity, practical conductivity, q_eta, intrinsic viscosity, practical viscosity, practical viscosity just W
@@ -138,24 +138,24 @@ public class MeterZENO2 implements IDataSource {
         startPoint.ME(boundingSphereCenter);
         endPoint.ME(boundingSphereCenter);
 
-        uSum.PE(startPoint);
-        vSum.PE(endPoint);
-        Tensor w = new Tensor3D();
-        w.Ev1v2(startPoint, endPoint);
-        wSum.PE(w);
+        sSum.PE(startPoint);
+        eSum.PE(endPoint);
+        Tensor se = new Tensor3D();
+        se.Ev1v2(startPoint, endPoint);
+        seSum.PE(se);
     }
 
-    protected double[] computeEverything(long hits, long walks, Vector u, Vector v, Tensor w) {
+    protected double[] computeEverything(long hits, long walks, Vector s, Vector e, Tensor se) {
         double t = hits / (double)walks;
         double Rh = t * walker.boundingSphereRadius;
-        Vector uAvg = new Vector3D();
-        uAvg.Ea1Tv1(1.0/hits, u);
-        Vector vAvg = new Vector3D();
-        vAvg.Ea1Tv1(1.0/hits, v);
-        Tensor wAvg = new Tensor3D();
-        wAvg.PEa1Tt1(1.0/hits, w);
+        Vector sAvg = new Vector3D();
+        sAvg.Ea1Tv1(1.0/hits, s);
+        Vector eAvg = new Vector3D();
+        eAvg.Ea1Tv1(1.0/hits, e);
+        Tensor seAvg = new Tensor3D();
+        seAvg.PEa1Tt1(1.0/hits, se);
 
-        Tensor polarizabilityTensor = this.computePolarizability(uAvg, vAvg, wAvg, t);
+        Tensor polarizabilityTensor = this.computePolarizability(sAvg, eAvg, seAvg, t);
         double q_eta = this.computePadeApproximant(polarizabilityTensor);
         double meanPolarizability = polarizabilityTensor.trace() / 3.0;
         double intrinsicViscosityConventional = q_eta * meanPolarizability / this.box.getLeafList().size();
@@ -180,13 +180,13 @@ public class MeterZENO2 implements IDataSource {
             chargeConfs++;
         }
         long hits = 0;
-        uSum.E(0);
-        vSum.E(0);
-        wSum.E(0);
+        sSum.E(0);
+        eSum.E(0);
+        seSum.E(0);
         long hits1 = 0;
-        Vector uSum2 = new Vector3D();
-        Vector vSum2 = new Vector3D();
-        Tensor wSum2 = new Tensor3D();
+        Vector sSum2 = new Vector3D();
+        Vector eSum2 = new Vector3D();
+        Tensor seSum2 = new Tensor3D();
         double[] everything1 = null, everything2 = null;
         for(long walkNum = 0L; walkNum < this.numWalks; ++walkNum) {
             WalkerExterior.WalkResult result = this.walker.walk();
@@ -195,21 +195,21 @@ public class MeterZENO2 implements IDataSource {
                 this.recordHit(result.startPoint, result.endPoint);
             }
             if (2 * (walkNum+1) == numWalks) {
-                uSum2.E(uSum);
-                vSum2.E(vSum);
-                wSum2.E(wSum);
+                sSum2.E(sSum);
+                eSum2.E(eSum);
+                seSum2.E(seSum);
                 hits1 = hits;
-                everything1 = computeEverything(hits, walkNum + 1, uSum2, vSum2, wSum2);
+                everything1 = computeEverything(hits, walkNum + 1, sSum2, eSum2, seSum2);
             }
         }
-        uSum2.ME(uSum);
-        vSum2.ME(vSum);
-        wSum2.ME(wSum);
-        uSum2.TE(-1);
-        vSum2.TE(-1);
-        wSum2.TE(-1);
-        everything2 = computeEverything(hits-hits1, numWalks/2, uSum2, vSum2, wSum2);
-        double[] everything = computeEverything(hits, numWalks, uSum, vSum, wSum);
+        sSum2.ME(sSum);
+        eSum2.ME(eSum);
+        seSum2.ME(seSum);
+        sSum2.TE(-1);
+        eSum2.TE(-1);
+        seSum2.TE(-1);
+        everything2 = computeEverything(hits-hits1, numWalks/2, sSum2, eSum2, seSum2);
+        double[] everything = computeEverything(hits, numWalks, sSum, eSum, seSum);
         data.E(everything);
 
         for (int i=0; i<everything.length; i++) {
@@ -257,10 +257,10 @@ public class MeterZENO2 implements IDataSource {
         return nominalVolume - excludedVolume;
     }
 
-    public Tensor computePolarizability(Vector u, Vector v, Tensor w, double t) {
+    public Tensor computePolarizability(Vector s, Vector e, Tensor se, double t) {
         Tensor polarizabilityTensor = new Tensor3D();
-        polarizabilityTensor.Ev1v2(u, v);
-        polarizabilityTensor.ME(w);
+        polarizabilityTensor.Ev1v2(s, e);
+        polarizabilityTensor.ME(se);
         polarizabilityTensor.TE(-12 * Math.PI * walker.boundingSphereRadius * t);
 
         Tensor pt = new Tensor3D();
