@@ -77,7 +77,7 @@ public class ZenoIdealChain {
         integrator.getEventManager().addListener(pumpZENO);
 
         MeterZENO2 meterZENO2 = new MeterZENO2(sim.box(), sim.getRandom(), new double[]{1}, WalkerExterior.Shape.CUBE);
-        meterZENO.walker.setUseGrid(true);
+        meterZENO2.walker.setUseGrid(true);
         meterZENO2.setNumWalks(params.walks);
         AccumulatorAverageFixed accZENO2 = new AccumulatorAverageFixed(1);
         DataPumpListener pumpZENO2 = new DataPumpListener(meterZENO2, accZENO2);
