@@ -64,20 +64,29 @@ public class ZenoIdealChain {
         sim.box().setNMolecules(species, 1);
         IntegratorMC integrator = new IntegratorMC(new PotentialComputeAggregate(),sim.getRandom(),1,sim.box());
         MCMoveIdealChain moveIdealChain = new MCMoveIdealChain(sim.box(), sim.getRandom(), params.pBack, params.pForward);
-        integrator.getMoveManager().addMCMove(moveIdealChain);
+        if (params.fixed) {
+            moveIdealChain.doTrial();
+            moveIdealChain.acceptNotify();
+        }
+        else {
+            integrator.getMoveManager().addMCMove(moveIdealChain);
+        }
 
         ActivityIntegrate ai = new ActivityIntegrate(integrator,params.steps);
 
         MeterZENO meterZENO = new MeterZENO(sim.box(), sim.getRandom(), new double[]{1}, false, WalkerExterior.Shape.CUBE);
         meterZENO.walker.setUseGrid(true);
+        meterZENO.walker.setCellSizeFactor(params.numAtoms > 30000 ? 24 : 16);
         meterZENO.setEigenvaluesForPade(true);
         meterZENO.setNumWalks(params.walks);
         AccumulatorAverageFixed accZENO = new AccumulatorAverageFixed(1);
         DataPumpListener pumpZENO = new DataPumpListener(meterZENO, accZENO);
-        integrator.getEventManager().addListener(pumpZENO);
+        if (params.oldZENO) integrator.getEventManager().addListener(pumpZENO);
 
         MeterZENO2 meterZENO2 = new MeterZENO2(sim.box(), sim.getRandom(), new double[]{1}, WalkerExterior.Shape.CUBE);
         meterZENO2.walker.setUseGrid(true);
+        // larger cells are faster for long chains, where much of each walk is far from the atoms
+        meterZENO2.walker.setCellSizeFactor(params.numAtoms > 30000 ? 24 : 16);
         meterZENO2.setNumWalks(params.walks);
         AccumulatorAverageFixed accZENO2 = new AccumulatorAverageFixed(1);
         DataPumpListener pumpZENO2 = new DataPumpListener(meterZENO2, accZENO2);
@@ -92,17 +101,19 @@ public class ZenoIdealChain {
         }
         sim.getController().runActivityBlocking(ai);
 
-        IData dataAvg = accZENO.getData(accZENO.AVERAGE);
-        IData dataErr = accZENO.getData(accZENO.ERROR);
-        System.out.println("K+- V+-");
-        System.out.println("Hydrodynamic radius: " + dataAvg.getValue(0)+" "+dataErr.getValue(0));
-        System.out.println("Practical conductivity: " + dataAvg.getValue(2)+" "+dataErr.getValue(2));
-        System.out.println("Shape factor (q): " + dataAvg.getValue(3)+" "+dataErr.getValue(3));
-        System.out.println("Practical viscosity: " + dataAvg.getValue(5)+" "+dataErr.getValue(5));
-        System.out.println();
+        if (params.oldZENO) {
+            IData dataAvg = accZENO.getData(accZENO.AVERAGE);
+            IData dataErr = accZENO.getData(accZENO.ERROR);
+            System.out.println("\nK+- V+-");
+            System.out.println("Hydrodynamic radius: " + dataAvg.getValue(0) + " " + dataErr.getValue(0));
+            System.out.println("Practical conductivity: " + dataAvg.getValue(2) + " " + dataErr.getValue(2));
+            System.out.println("Shape factor (q): " + dataAvg.getValue(3) + " " + dataErr.getValue(3));
+            System.out.println("Practical viscosity: " + dataAvg.getValue(5) + " " + dataErr.getValue(5));
+            System.out.println();
+        }
 
-        dataAvg = accZENO2.getData(accZENO2.AVERAGE);
-        dataErr = accZENO2.getData(accZENO2.ERROR);
+        IData dataAvg = accZENO2.getData(accZENO2.AVERAGE);
+        IData dataErr = accZENO2.getData(accZENO2.ERROR);
         double[] bias = meterZENO2.getBias();
         System.out.println("vectors");
         System.out.println("Hydrodynamic radius: " + dataAvg.getValue(0)+" "+dataErr.getValue(0)+" "+bias[0]);
@@ -118,6 +129,8 @@ public class ZenoIdealChain {
         public long steps = 1000;
         public long walks = 1000;
         public double pBack, pForward;
+        public boolean oldZENO;
+        public boolean fixed;
     }
 }
 
