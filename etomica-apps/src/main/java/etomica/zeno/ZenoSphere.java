@@ -9,9 +9,10 @@ import etomica.box.Box;
 import etomica.data.AccumulatorAverageFixed;
 import etomica.data.DataPumpListener;
 import etomica.data.IData;
+import etomica.integrator.IntegratorEvent;
+import etomica.integrator.IntegratorListener;
 import etomica.integrator.IntegratorListenerAction;
 import etomica.integrator.IntegratorMC;
-import etomica.integrator.mcmove.MCMoveBox;
 import etomica.potential.compute.PotentialComputeAggregate;
 import etomica.simulation.Simulation;
 import etomica.space3d.Space3D;
@@ -34,7 +35,6 @@ public class ZenoSphere {
             ParseArgs.doParseArgs(params, args);
         }
         else {
-            params.walks = 10000000;
         }
 
         System.out.println("walks: "+params.walks);
@@ -49,7 +49,11 @@ public class ZenoSphere {
         double[] sigma = new double[]{1};
 
         double R = params.R;
+        int numX = params.numX;
         long numSteps = params.numSteps;
+        if (numX != 1 && numSteps != 1) {
+            throw new RuntimeException("Either numX or numSteps should be 1");
+        }
 
         MeterZENO meterZENO = new MeterZENO(sim.box(), sim.getRandom(), sigma, false, WalkerExterior.Shape.SPHERE);
         meterZENO.setBoundingSphere(new Vector3D(), R);
@@ -70,7 +74,7 @@ public class ZenoSphere {
         DataPumpListener pump1 = new DataPumpListener(meterZENO, accZENO1);
         integrator.getEventManager().addListener(pump1);
 
-        if (params.numSteps > 1) {
+        if (params.numX > 1) {
             integrator.getEventManager().addListener(new IntegratorListenerAction(meterZENO21));
         }
 
@@ -78,52 +82,35 @@ public class ZenoSphere {
         DataPumpListener pump2 = new DataPumpListener(meterZENO2, accZENO2);
         integrator.getEventManager().addListener(pump2);
 
-        MCMoveBox moveTranslate = new MCMoveBox() {
-            final double dx = (2*R-1) / (numSteps-1);
-            @Override
-            public double energyChange() {
-                return 0;
-            }
+        if (numX > 1) {
+            final double dx = (2 * R - 1) / (numX - 1);
+            integrator.getEventManager().addListener(new IntegratorListener() {
 
-            @Override
-            public boolean doTrial() {
-                long step = integrator.getStepCount();
-                // the first trial has step=1
-                double x = -R + 0.5 + dx*(step-1);
-                box.getLeafList().get(0).getPosition().setX(0, x);
-                return false;
-            }
+                @Override
+                public void integratorStepStarted(IntegratorEvent e) {
+                    long step = integrator.getStepCount();
+                    // the first trial has step=1
+                    double x = -R + 0.5 + dx * (step - 1);
+                    meterZENO.setBoundingSphere(new Vector3D(x, 0, 0), R);
+                    meterZENO2.setBoundingSphere(new Vector3D(x, 0, 0), R);
+                    meterZENO21.setBoundingSphere(new Vector3D(x, 0, 0), R);
+                }
+            });
+        }
 
-            @Override
-            public double getChi(double temperature) {
-                return 1;
-            }
-
-            @Override
-            public void acceptNotify() {
-
-            }
-
-            @Override
-            public void rejectNotify() {
-                throw new RuntimeException("Should never be rejected");
-            }
-        };
-        integrator.getMoveManager().addMCMove(moveTranslate);
-
-        ActivityIntegrate ai = new ActivityIntegrate(integrator,numSteps);
+        ActivityIntegrate ai = new ActivityIntegrate(integrator,numX*numSteps);
         sim.getController().runActivityBlocking(ai);
         
         IData dataAvg = accZENO1.getData(accZENO1.AVERAGE);
         IData dataErr = accZENO1.getData(accZENO1.ERROR);
-        System.out.println("K+- V+-");
+        System.out.println("\nK+- V+-");
         System.out.println("Hydrodynamic radius: " + dataAvg.getValue(0)+" "+dataErr.getValue(0));
         System.out.println("Practical conductivity: " + dataAvg.getValue(2)+" "+dataErr.getValue(2));
         System.out.println("Shape factor (q): " + dataAvg.getValue(3)+" "+dataErr.getValue(3));
         System.out.println("Practical viscosity: " + dataAvg.getValue(5)+" "+dataErr.getValue(5));
         System.out.println();
 
-        if (numSteps > 1) {
+        if (numX > 1) {
             double eq21eta = meterZENO21.getIntrinsicViscosityEq21();
             double eq21sigma = meterZENO21.getIntrinsicConductivityEq21();
             double eq21Rh = meterZENO21.getHydrodynamicRadiusEq21();
@@ -149,8 +136,12 @@ public class ZenoSphere {
 
     public static class ParametersZENOConfig extends ParameterBase {
         public long walks = 1000000;
-        public double R = 2;
-        public int numSteps = 31;
+        // bounding sphere radius
+        public double R = 1.5;
+        // number of x coordinates for bounding sphere radius
+        public int numX = 11;
+        // number of integrator steps (when numX=1, otherwise numSteps should be 1)
+        public long numSteps = 1;
     }
 }
 

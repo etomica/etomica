@@ -244,7 +244,7 @@ public class MeterZENO implements IAction, IDataSource {
                 double ww = w.component(0,0);
                 double uu = u.getX(0);
                 double vv = v.getX(0);
-                System.out.println(ww/t+" "+uu/t+" "+vv/t+" "+(ww-uu*vv/t)/t);
+                System.out.println(walker.boundingSphereCenter.getX(0)+" "+ww/t+" "+uu/t+" "+vv/t+" "+(ww-uu*vv/t)/t);
             }
 
             Tensor polarizabililtyTensor = this.computePolarizability(u, v, w, t);
