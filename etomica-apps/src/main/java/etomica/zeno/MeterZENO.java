@@ -33,7 +33,7 @@ public class MeterZENO implements IAction, IDataSource {
     protected Tensor VPlus;
     protected Tensor VMinus;
     protected Vector uAvg;
-    protected Tensor qvAvg;
+    protected Vector qvAvg;
     protected Tensor qwAvg;
     protected double tAvg;
     protected long hits;
@@ -51,6 +51,7 @@ public class MeterZENO implements IAction, IDataSource {
       protected double[] massByType = null;         // null = all atoms weighted equally
       protected final Vector com = new Vector3D();
 
+    public boolean printEachUVW;
 
     protected final DataDoubleArray data;
     protected final DataDoubleArray.DataInfoDoubleArray dataInfo;
@@ -84,7 +85,7 @@ public class MeterZENO implements IAction, IDataSource {
         this.shape = shape;
         if (doEq21) {
             uAvg = new Vector3D();
-            qvAvg = new Tensor3D();
+            qvAvg = new Vector3D();
             qwAvg = new Tensor3D();
         }
     }
@@ -225,19 +226,29 @@ public class MeterZENO implements IAction, IDataSource {
             Vector u = new Vector3D();
             u.Ev1Mv2(KPlus, KMinus);
             u.TE(1.0 / numWalks);
-            Tensor v = new Tensor3D();
-            v.E(VPlus);
-            v.PE(VMinus);
-            v.TE(1.0 / numWalks);
+            Tensor vt = new Tensor3D();
+            vt.E(VPlus);
+            vt.PE(VMinus);
+            vt.TE(1.0 / numWalks);
+            Vector v = new Vector3D();
+            v.setX(0, vt.component(0,0));
+            v.setX(1, vt.component(0,1));
+            v.setX(2, vt.component(0,2));
             Tensor w = new Tensor3D();
             w.E(VPlus);
             w.ME(VMinus);
             w.TE(1.0 / numWalks);
+            if (printEachUVW) {
+                double ww = w.component(0,0);
+                double uu = u.getX(0);
+                double vv = v.getX(0);
+                System.out.println(ww/t+" "+uu/t+" "+vv/t+" "+(ww-uu*vv/t)/t);
+            }
 
             Tensor polarizabililtyTensor = this.computePolarizability(u, v, w, t);
             double q_eta = this.computePadeApproximant(polarizabililtyTensor);
             uAvg.PE(u);
-            qvAvg.PEa1Tt1(q_eta, v);
+            qvAvg.PEa1Tv1(q_eta, v);
             qwAvg.PEa1Tt1(q_eta, w);
 
             tAvg += t;
@@ -319,7 +330,7 @@ public class MeterZENO implements IAction, IDataSource {
         return t * walker.boundingSphereRadius;
     }
 
-    public Tensor computePolarizability(Vector u, Tensor v, Tensor w, double t) {
+    public Tensor computePolarizability(Vector u, Vector v, Tensor w, double t) {
         Tensor polarizabilityTensor = new Tensor3D();
 //        System.out.println("u: "+u);
 //        System.out.println("v: "+v.component(0,0)+" "+v.component(1,1)+" "+v.component(2,2));
@@ -328,7 +339,7 @@ public class MeterZENO implements IAction, IDataSource {
         for(int row = 0; row < 3; ++row) {
             for(int col = 0; col < 3; ++col) {
                 double element = 12 * Math.PI * walker.boundingSphereRadius * walker.boundingSphereRadius *
-                        (w.component(row, col) - u.getX(row) * v.component(row, col) / t);
+                        (w.component(row, col) - u.getX(row) * v.getX(col) / t);
                 polarizabilityTensor.setComponent(row, col, element);
             }
         }
@@ -350,13 +361,17 @@ public class MeterZENO implements IAction, IDataSource {
     public Tensor computePolarizability(boolean includeUV) {
         double t = hits / (double)this.totalWalks;
         Vector u = new Vector3D();
-        Tensor v = new Tensor3D();
+        Vector v = new Vector3D();
         if (includeUV) {
+            Tensor vt = new Tensor3D();
             u.Ev1Mv2(KPlus, KMinus);
             u.TE(1.0 / totalWalks);
-            v.E(VPlus);
-            v.PE(VMinus);
-            v.TE(1.0 / totalWalks);
+            vt.E(VPlus);
+            vt.PE(VMinus);
+            vt.TE(1.0 / totalWalks);
+            v.setX(0, vt.component(0,0));
+            v.setX(1, vt.component(0,1));
+            v.setX(2, vt.component(0,2));
         }
         Tensor w = new Tensor3D();
         w.E(VPlus);
@@ -457,7 +472,7 @@ public class MeterZENO implements IAction, IDataSource {
         Vector uAvgAvg = new Vector3D();
         uAvgAvg.Ea1Tv1(1.0/totalSteps, uAvg);
         Vector qvAvgAvg = new Vector3D();
-        for (int i=0; i<qvAvgAvg.getD(); i++) qvAvgAvg.setX(i, qvAvg.component(i, i)/totalSteps);
+        for (int i=0; i<qvAvgAvg.getD(); i++) qvAvgAvg.setX(i, qvAvg.getX(i)/totalSteps);
         Tensor qwAvgAvg = new Tensor3D();
         qwAvgAvg.E(qwAvg);
         qwAvgAvg.TE(1.0/totalSteps);
