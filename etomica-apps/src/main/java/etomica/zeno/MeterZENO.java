@@ -33,8 +33,8 @@ public class MeterZENO implements IAction, IDataSource {
     protected Tensor VPlus;
     protected Tensor VMinus;
     protected Vector uAvg;
-    protected Vector qvAvg;
-    protected Tensor qwAvg;
+    protected Vector vAvg, qvAvg;
+    protected Tensor wAvg, qwAvg;
     protected double tAvg;
     protected long hits;
     protected long totalWalks, totalSteps;
@@ -85,6 +85,8 @@ public class MeterZENO implements IAction, IDataSource {
         this.shape = shape;
         if (doEq21) {
             uAvg = new Vector3D();
+            vAvg = new Vector3D();
+            wAvg = new Tensor3D();
             qvAvg = new Vector3D();
             qwAvg = new Tensor3D();
         }
@@ -248,6 +250,8 @@ public class MeterZENO implements IAction, IDataSource {
             Tensor polarizabililtyTensor = this.computePolarizability(u, v, w, t);
             double q_eta = this.computePadeApproximant(polarizabililtyTensor);
             uAvg.PE(u);
+            vAvg.PE(v);
+            wAvg.PE(w);
             qvAvg.PEa1Tv1(q_eta, v);
             qwAvg.PEa1Tt1(q_eta, w);
 
@@ -468,6 +472,14 @@ public class MeterZENO implements IAction, IDataSource {
 
     double maxR;
 
+    // this should not be meaningfully different
+    public double getHydrodynamicRadiusEq21() {
+        double tAvgAvg = tAvg / totalSteps;
+
+        double R = walker.boundingSphereRadius;
+        return tAvgAvg*R;
+    }
+
     public double getIntrinsicViscosityEq21() {
         Vector uAvgAvg = new Vector3D();
         uAvgAvg.Ea1Tv1(1.0/totalSteps, uAvg);
@@ -483,6 +495,24 @@ public class MeterZENO implements IAction, IDataSource {
 
         double R = walker.boundingSphereRadius;
         return 4*Math.PI*R*R/box.getLeafList().size() * (qwAvgAvg.trace() - uAvgAvg.dot(qvAvgAvg)/tAvgAvg);
+    }
+
+    // this is really eq 10 since q is not involved
+    public double getIntrinsicConductivityEq21() {
+        Vector uAvgAvg = new Vector3D();
+        uAvgAvg.Ea1Tv1(1.0/totalSteps, uAvg);
+        Vector vAvgAvg = new Vector3D();
+        for (int i=0; i<vAvgAvg.getD(); i++) vAvgAvg.setX(i, vAvg.getX(i)/totalSteps);
+        Tensor wAvgAvg = new Tensor3D();
+        wAvgAvg.E(wAvg);
+        wAvgAvg.TE(1.0/totalSteps);
+        double tAvgAvg = tAvg / totalSteps;
+        System.out.println("u: "+uAvgAvg);
+        System.out.println("v: "+vAvgAvg);
+        System.out.println("w: "+wAvgAvg.component(0,0)+" "+wAvgAvg.component(1,1)+" "+wAvgAvg.component(2,2));
+
+        double R = walker.boundingSphereRadius;
+        return 4*Math.PI*R*R * (wAvgAvg.trace() - uAvgAvg.dot(vAvgAvg)/tAvgAvg);
     }
 
     @Override
