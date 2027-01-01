@@ -169,6 +169,31 @@ public class WalkerExterior {
             int j = cellStart[c] + fill[c]++;
             for (int k = 0; k < 3; k++) gXYZ[3 * j + k] = r.getX(k);
         }
+        // drop grid atoms at exactly the same position as another atom in the same cell
+        // (e.g. lattice chains); they cannot change the nearest distance
+        int w = 0;
+        for (int c = 0; c < nCells; c++) {
+            int start = cellStart[c], end = cellStart[c + 1];
+            cellStart[c] = w;
+            int cellW = w;
+            for (int j = start; j < end; j++) {
+                double x = gXYZ[3 * j], y = gXYZ[3 * j + 1], z = gXYZ[3 * j + 2];
+                boolean dup = false;
+                for (int m = cellW; m < w; m++) {
+                    if (gXYZ[3 * m] == x && gXYZ[3 * m + 1] == y && gXYZ[3 * m + 2] == z) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (dup) continue;
+                gXYZ[3 * w] = x;
+                gXYZ[3 * w + 1] = y;
+                gXYZ[3 * w + 2] = z;
+                w++;
+            }
+        }
+        cellStart[nCells] = w;
+        nGrid = w;
         gridStale = false;
     }
 
