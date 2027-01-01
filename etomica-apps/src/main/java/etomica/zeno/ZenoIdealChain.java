@@ -92,6 +92,10 @@ public class ZenoIdealChain {
         DataPumpListener pumpZENO2 = new DataPumpListener(meterZENO2, accZENO2);
         integrator.getEventManager().addListener(pumpZENO2);
 
+        if (params.fixed) {
+            System.out.println("bounding sphere radius: "+meterZENO2.walker.boundingSphereRadius);
+        }
+
         if (false) {
             ai =new ActivityIntegrate(integrator);
             sim.getController().addActivity(ai);
