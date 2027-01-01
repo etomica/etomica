@@ -109,6 +109,8 @@ public class ZenoSphere {
         System.out.println("Shape factor (q): " + dataAvg.getValue(3)+" "+dataErr.getValue(3));
         System.out.println("Practical viscosity: " + dataAvg.getValue(5)+" "+dataErr.getValue(5));
         System.out.println();
+        double err1cond = dataErr.getValue(2);
+        double err1eta = dataErr.getValue(5);
 
         if (numX > 1) {
             double eq21eta = meterZENO21.getIntrinsicViscosityEq21();
@@ -129,6 +131,12 @@ public class ZenoSphere {
         System.out.println("Practical conductivity: " + dataAvg.getValue(3)+" "+dataErr.getValue(3)+" "+bias[3]);
         System.out.println("Shape factor (q): " + dataAvg.getValue(4)+" "+dataErr.getValue(4)+" "+bias[4]);
         System.out.println("Practical viscosity: " + dataAvg.getValue(6)+" "+dataErr.getValue(6)+" "+bias[6]);
+        double err2cond = dataErr.getValue(3);
+        double err2eta = dataErr.getValue(6);
+
+        if (numSteps > 1) {
+            System.out.println("\nerror ratio: "+(err2cond/err1cond)+" "+(err2eta/err1eta));
+        }
 
         long t2 = System.nanoTime();
         System.out.println("time: " + (double)(t2 - t1) / (double)1.0E9F);
