@@ -489,9 +489,9 @@ public class MeterZENO implements IAction, IDataSource {
         qwAvgAvg.E(qwAvg);
         qwAvgAvg.TE(1.0/totalSteps);
         double tAvgAvg = tAvg / totalSteps;
-        System.out.println("u: "+uAvgAvg);
-        System.out.println("qv: "+qvAvgAvg);
-        System.out.println("qw: "+qwAvgAvg.component(0,0)+" "+qwAvgAvg.component(1,1)+" "+qwAvgAvg.component(2,2));
+//        System.out.println("u: "+uAvgAvg);
+//        System.out.println("qv: "+qvAvgAvg);
+//        System.out.println("qw: "+qwAvgAvg.component(0,0)+" "+qwAvgAvg.component(1,1)+" "+qwAvgAvg.component(2,2));
 
         double R = walker.boundingSphereRadius;
         return 4*Math.PI*R*R/box.getLeafList().size() * (qwAvgAvg.trace() - uAvgAvg.dot(qvAvgAvg)/tAvgAvg);
@@ -507,9 +507,9 @@ public class MeterZENO implements IAction, IDataSource {
         wAvgAvg.E(wAvg);
         wAvgAvg.TE(1.0/totalSteps);
         double tAvgAvg = tAvg / totalSteps;
-        System.out.println("u: "+uAvgAvg);
-        System.out.println("v: "+vAvgAvg);
-        System.out.println("w: "+wAvgAvg.component(0,0)+" "+wAvgAvg.component(1,1)+" "+wAvgAvg.component(2,2));
+//        System.out.println("u: "+uAvgAvg);
+//        System.out.println("v: "+vAvgAvg);
+//        System.out.println("w: "+wAvgAvg.component(0,0)+" "+wAvgAvg.component(1,1)+" "+wAvgAvg.component(2,2));
 
         double R = walker.boundingSphereRadius;
         return 4*Math.PI*R*R * (wAvgAvg.trace() - uAvgAvg.dot(vAvgAvg)/tAvgAvg);
