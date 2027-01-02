@@ -1,0 +1,360 @@
+/* This Source Code Form is subject to the terms of the Mozilla Public
+ * License, v. 2.0. If a copy of the MPL was not distributed with this
+ * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
+package etomica.normalmode;
+
+import etomica.action.activity.ActivityIntegrate;
+import etomica.atom.AtomType;
+import etomica.atom.IAtom;
+import etomica.box.Box;
+import etomica.data.AccumulatorAverageCovariance;
+import etomica.data.DataPumpListener;
+import etomica.data.DataSourceCountSteps;
+import etomica.data.IData;
+import etomica.graphics.ColorScheme;
+import etomica.graphics.DisplayTextBox;
+import etomica.graphics.SimulationGraphic;
+import etomica.integrator.IntegratorLangevin;
+import etomica.integrator.IntegratorMD;
+import etomica.integrator.IntegratorVelocityVerlet;
+import etomica.lattice.crystal.Basis;
+import etomica.lattice.crystal.BasisCubicFcc;
+import etomica.lattice.crystal.Primitive;
+import etomica.lattice.crystal.PrimitiveCubic;
+import etomica.nbr.list.PotentialMasterList;
+import etomica.potential.*;
+import etomica.simulation.Simulation;
+import etomica.space.Boundary;
+import etomica.space.BoundaryRectangularPeriodic;
+import etomica.space.Space;
+import etomica.species.SpeciesGeneral;
+import etomica.util.ParameterBase;
+import etomica.util.ParseArgs;
+import etomica.util.random.RandomMersenneTwister;
+
+import java.awt.*;
+
+public class SimLJHMA extends Simulation {
+    public final CoordinateDefinition coordinateDefinition;
+    public IntegratorMD integrator;
+    public Box box;
+    public Boundary boundary;
+    public int[] nCells;
+    public Basis basis;
+    public Primitive primitive;
+    public PotentialMasterList potentialMaster;
+    public SpeciesGeneral species;
+    public P2SoftSphericalTruncated potential;
+
+    public SimLJHMA(int N, double rho, double T, double rc, double dt, int[] seed, Thermostat thermostat, double gamma) {
+        super(Space.getInstance(3));
+        if (seed != null) {
+            setRandom(new RandomMersenneTwister(seed)); // random seed
+            System.out.println("seed " + seed[0]);
+        }
+
+        species = SpeciesGeneral.monatomic(space, AtomType.simpleFromSim(this), true);
+        addSpecies(species);
+        double L = Math.pow(4.0 / rho, 1.0 / 3.0);
+        int nc = (int) Math.round(Math.pow(N / 4.0, 1.0 / 3.0));
+        boundary = new BoundaryRectangularPeriodic(space, nc * L);
+        box = this.makeBox(boundary);
+        box.setNMolecules(species, N);
+        primitive = new PrimitiveCubic(space, nc * L);
+        nCells = new int[]{nc, nc, nc};
+        Basis basisFCC = new BasisCubicFcc();
+        basis = new BasisBigCell(space, basisFCC, nCells);
+        coordinateDefinition = new CoordinateDefinitionLeaf(box, primitive, basis, space);
+        coordinateDefinition.initializeCoordinates(new int[]{1, 1, 1});
+
+        potentialMaster = new PotentialMasterList(getSpeciesManager(), box, 2, rc, BondingInfo.noBonding());
+        potentialMaster.doAllTruncationCorrection = false;
+
+        System.out.println("+++++++++ HMA analytic +++++++++");
+        System.out.println("Thermoatst " + thermostat);
+        if (thermostat == Thermostat.andersen) {
+            integrator = new IntegratorVelocityVerlet(potentialMaster, random, dt, T, box);
+            System.out.println(integrator.getThermostat());
+            integrator.setThermostatNoDrift(true);
+            System.out.println("thermostat_interval " + integrator.getThermostatInterval());
+        } else if (thermostat == Thermostat.langevin) {
+            integrator = new IntegratorLangevin(potentialMaster, random, dt, T, box, gamma);
+            integrator.setThermostatNoDrift(false); // taken care inside HMA meter
+            System.out.println("gamma " + gamma);
+        }
+
+        integrator.setIsothermal(true);
+
+        potential = new P2SoftSphericalTruncated(new P2LennardJones(), rc);
+        AtomType sphereType = species.getLeafType();
+        potentialMaster.setPairPotential(sphereType, sphereType, potential);
+
+        potentialMaster.init(); // should not need to do this in MeterSolidHMAFD
+        integrator.getEventManager().removeListener(potentialMaster);
+        this.getController().addActivity(new ActivityIntegrate(integrator));
+
+        potential.setTruncationRadius(0.6 * boundary.getBoxSize().getX(0));
+    }
+
+    public void initialize(long initSteps) {
+        this.getController().runActivityBlocking(new ActivityIntegrate(this.integrator, initSteps));
+    }
+
+    /**
+     * @param args filename containing simulation parameters
+     */
+    public static void main(String[] args) {
+        final long startTime = System.currentTimeMillis();
+        SimOverlapParam params = new SimOverlapParam();
+        ParseArgs.doParseArgs(params, args);
+        boolean isGraphic = params.isGraphic;
+        int[] seed = params.seed;
+        double rho = params.rho;
+        long steps = params.steps;
+        long stepsEq = params.steps / 10;
+        long stepsShort = params.steps / 10;
+        Thermostat thermostat = params.thermostat;
+        double gamma = params.gamma;
+
+        double[] elasticParams = new double[2];
+        elasticParams[0] = params.gV;
+        elasticParams[1] = params.gVV;
+
+        double dt = params.dt;
+        final int N = params.N;
+
+        double T = params.T;
+        double T2 = T * T;
+        double rc = params.rc;
+
+        final SimLJHMA sim = new SimLJHMA(N, rho, T, rc, dt, seed, thermostat, gamma);
+        double V = sim.box.getBoundary().volume();
+
+        System.out.println("N " + N + " V " + V + " L " + Math.pow(V, 1.0 / 3.0));
+        System.out.println("rho " + rho + " T " + T);
+        System.out.println("rc " + rc);
+        System.out.println("steps " + steps + " stepsEq " + stepsEq + " stepsShort " + stepsShort);
+        System.out.println("dt " + dt);
+        System.out.println("\nHMA Elastic Parameters");
+        System.out.println("gV  " + params.gV + " gVV  " + params.gVV);
+
+        if (isGraphic) {
+            SimulationGraphic simGraphic = new SimulationGraphic(sim, SimulationGraphic.TABBED_PANE);
+            simGraphic.setPaintInterval(sim.box, 1);
+            ColorScheme colorScheme = new ColorScheme() {
+                protected Color[] allColors;
+
+                public Color getAtomColor(IAtom a) {
+                    if (allColors == null) {
+                        allColors = new Color[768];
+                        for (int i = 0; i < 256; i++) {
+                            allColors[i] = new Color(255 - i, i, 0);
+                        }
+                        for (int i = 0; i < 256; i++) {
+                            allColors[i + 256] = new Color(0, 255 - i, i);
+                        }
+                        for (int i = 0; i < 256; i++) {
+                            allColors[i + 512] = new Color(i, 0, 255 - i);
+                        }
+                    }
+                    return allColors[(2 * a.getLeafIndex()) % 768];
+                }
+            };
+            simGraphic.getDisplayBox(sim.box).setColorScheme(colorScheme);
+
+            DisplayTextBox timer = new DisplayTextBox();
+            DataSourceCountSteps counter = new DataSourceCountSteps(sim.integrator);
+            DataPumpListener counterPump = new DataPumpListener(counter, timer, 100);
+            sim.integrator.getEventManager().addListener(counterPump);
+            simGraphic.getPanel().controlPanel.add(timer.graphic());
+            simGraphic.makeAndDisplayFrame("MD FCC LJ");
+            return;
+        }
+
+        MeterSolidHMALJ meterElastic = new MeterSolidHMALJ(sim.getSpace(), sim.potentialMaster, sim.coordinateDefinition, elasticParams, T);
+
+        double x0 = meterElastic.getData().getValue(0);
+        double x2 = meterElastic.getData().getValue(2);
+        double x6 = meterElastic.getData().getValue(6);
+        double uLat = x0;
+        double pLat = x2 - rho * T;
+        double bLat = x6 - rho * T + x2 * x2 * V / T;
+        System.out.println();
+        System.out.println("Lattice properties");
+        System.out.println("uLat  " + uLat);
+        System.out.println("pLat  " + pLat);
+        System.out.println("bLat  " + bLat);
+        System.out.println();
+
+        //Equilibration
+        sim.initialize(stepsEq);
+        System.out.println("Done with " + stepsEq + " steps of equilibration.");
+
+        int numBlocks = 100;
+        int interval = 10;
+        long blockSize = steps / (numBlocks * interval);
+        if (blockSize == 0) blockSize = 1;
+        System.out.println("block size " + blockSize + "  interval " + interval);
+
+        AccumulatorAverageCovariance accumulatorElastic = new AccumulatorAverageCovariance(blockSize);
+        DataPumpListener pumpElastic = new DataPumpListener(meterElastic, accumulatorElastic, interval);
+        sim.integrator.getEventManager().addListener(pumpElastic);
+
+        sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, stepsShort));
+        System.out.println("Done with " + stepsShort + " steps of short sim for Covariance.");
+
+        IData dataElasticAvg0 = accumulatorElastic.getData(accumulatorElastic.AVERAGE);
+        IData dataElasticErr0 = accumulatorElastic.getData(accumulatorElastic.ERROR);
+        IData dataElasticCor0 = accumulatorElastic.getData(accumulatorElastic.BLOCK_CORRELATION);
+        double uShift = dataElasticAvg0.getValue(1);
+        double errUshift = dataElasticErr0.getValue(1);
+        double corUshift = dataElasticCor0.getValue(1);
+        double pShift = dataElasticAvg0.getValue(3);
+        double errPshift = dataElasticErr0.getValue(3);
+        double corPshift = dataElasticCor0.getValue(3);
+
+        accumulatorElastic.reset();
+
+        meterElastic.setShift(uShift, pShift);
+        System.out.println();
+        System.out.println("uShift " + uShift + "  " + errUshift + "  cor " + corUshift);
+        System.out.println("pShift " + pShift  + "  " + errPshift + "  cor " + corPshift);
+
+        // Production
+        sim.getController().runActivityBlocking(new ActivityIntegrate(sim.integrator, steps));
+
+        IData dataElasticAvg = accumulatorElastic.getData(accumulatorElastic.AVERAGE);
+        IData dataElasticErr = accumulatorElastic.getData(accumulatorElastic.ERROR);
+        IData dataElasticCor = accumulatorElastic.getData(accumulatorElastic.BLOCK_CORRELATION);
+        IData dataElasticCov = accumulatorElastic.getData(accumulatorElastic.COVARIANCE);
+
+        /** First Derivatives*/
+        //Bulk
+        double Uc    = dataElasticAvg.getValue(0) + uShift;
+        double errUc = dataElasticErr.getValue(0);
+        double corUc = dataElasticCor.getValue(0);
+        double Um    = dataElasticAvg.getValue(1) + uShift;
+        double errUm = dataElasticErr.getValue(1);
+        double corUm = dataElasticCor.getValue(1);
+        double Pc    = dataElasticAvg.getValue(2) + pShift;
+        double errPc = dataElasticErr.getValue(2);
+        double corPc = dataElasticCor.getValue(2);
+        double Pm    = dataElasticAvg.getValue(3) + pShift;
+        double errPm = dataElasticErr.getValue(3);
+        double corPm = dataElasticCor.getValue(3);
+
+        /** Second Derivatives*/
+        // Cv = x - y^2
+        // x = (x[4]*N)/N = x[4]
+        // y^2 = (x[0]*N)^2/N/T2 = x[0]^2*N/T2
+        // y = x[0] sqrt(N/T2)
+        int nd = dataElasticAvg.getLength();
+        double Cvc = dataElasticAvg.getValue(4) - dataElasticAvg.getValue(0) * dataElasticAvg.getValue(0) * N / T2;
+        double Cvm = dataElasticAvg.getValue(5) - dataElasticAvg.getValue(1) * dataElasticAvg.getValue(1) * N / T2;
+        double Bc = dataElasticAvg.getValue(6) + dataElasticAvg.getValue(2) * dataElasticAvg.getValue(2) * V / T;
+        double Bm = dataElasticAvg.getValue(7) + dataElasticAvg.getValue(3) * dataElasticAvg.getValue(3) * V / T;
+        // G = <x> - <y> * <z> / T^2
+        // x = U*P/T2 ,  y=U  ,  z=P
+        //x: x[8] , y: x[0]*N , z: x[2]
+        double Gc = dataElasticAvg.getValue(8) - dataElasticAvg.getValue(0) * dataElasticAvg.getValue(2) * N / T2;
+        double Gm = dataElasticAvg.getValue(9) - dataElasticAvg.getValue(1) * dataElasticAvg.getValue(3) * N / T2;
+
+        //Errors in 2nd derivatives
+        //errCvc
+        double avgy = dataElasticAvg.getValue(0) * Math.sqrt(N / T2);
+        double vary = dataElasticErr.getValue(0) * dataElasticErr.getValue(0) * N / T2;
+        double varx = dataElasticErr.getValue(4) * dataElasticErr.getValue(4);
+        double corxy = dataElasticCov.getValue(0 * nd + 4) / Math.sqrt(dataElasticCov.getValue(0 * nd + 0) * dataElasticCov.getValue(4 * nd + 4));
+        double errCvc2 = varx + 4 * avgy * avgy * vary - 4 * avgy * Math.sqrt(varx * vary) * corxy;
+
+        //errCvm
+        avgy = dataElasticAvg.getValue(1) * Math.sqrt(N / T2);
+        vary = dataElasticErr.getValue(1) * dataElasticErr.getValue(1) * N / T2;
+        varx = dataElasticErr.getValue(5) * dataElasticErr.getValue(5);
+        corxy = dataElasticCov.getValue(1 * nd + 5) / Math.sqrt(dataElasticCov.getValue(1 * nd + 1) * dataElasticCov.getValue(5 * nd + 5));
+        double errCvm2 = varx + 4 * avgy * avgy * vary - 4 * avgy * Math.sqrt(varx * vary) * corxy;
+
+        //errBc
+        avgy = dataElasticAvg.getValue(2) * Math.sqrt(V / T);
+        vary = dataElasticErr.getValue(2) * dataElasticErr.getValue(2) * V / T;
+        varx = dataElasticErr.getValue(6) * dataElasticErr.getValue(6);
+        corxy = dataElasticCov.getValue(2 * nd + 6) / Math.sqrt(dataElasticCov.getValue(2 * nd + 2) * dataElasticCov.getValue(6 * nd + 6));
+        double errBc2 = varx + 4 * avgy * avgy * vary - 4 * avgy * Math.sqrt(varx * vary) * corxy;
+
+        //errBm
+        avgy = dataElasticAvg.getValue(3) * Math.sqrt(V / T);
+        vary = dataElasticErr.getValue(3) * dataElasticErr.getValue(3) * V / T;
+        varx = dataElasticErr.getValue(7) * dataElasticErr.getValue(7);
+        corxy = dataElasticCov.getValue(3 * nd + 7) / Math.sqrt(dataElasticCov.getValue(3 * nd + 3) * dataElasticCov.getValue(7 * nd + 7));
+        double errBm2 = varx + 4 * avgy * avgy * vary - 4 * avgy * Math.sqrt(varx * vary) * corxy;
+
+        //errGc
+        // G = <x> - <y> * <z>
+        // x = U*P/T2 ,  y=U/T  ,  z=P/T
+        //x: x[8] , y: x[0]*N/T , z: x[2]/T
+        double avgz = dataElasticAvg.getValue(2) / T;
+        double varz = dataElasticErr.getValue(2) * dataElasticErr.getValue(2) / T2;
+        avgy = dataElasticAvg.getValue(0) * N / T;
+        vary = dataElasticErr.getValue(0) * dataElasticErr.getValue(0) * N * N / T2;
+        varx = dataElasticErr.getValue(8) * dataElasticErr.getValue(8);
+        corxy = dataElasticCov.getValue(8 * nd + 0) / Math.sqrt(dataElasticCov.getValue(8 * nd + 8) * dataElasticCov.getValue(0 * nd + 0));
+        double corxz = dataElasticCov.getValue(2 * nd + 0) / Math.sqrt(dataElasticCov.getValue(2 * nd + 2) * dataElasticCov.getValue(0 * nd + 0));
+        double coryz = dataElasticCov.getValue(0 * nd + 2) / Math.sqrt(dataElasticCov.getValue(0 * nd + 0) * dataElasticCov.getValue(2 * nd + 2));
+        double errGc2 = varx + avgz * avgz * vary + avgy * avgy * varz - 2 * avgz * Math.sqrt(varx * vary) * corxy
+                - 2 * avgy * Math.sqrt(varx * varz) * corxz + 2 * avgy * avgz * Math.sqrt(vary * varz) * coryz ;
+
+        //Gm
+        avgz = dataElasticAvg.getValue(3) / T;
+        varz = dataElasticErr.getValue(3) * dataElasticErr.getValue(3) / T2;
+        avgy = dataElasticAvg.getValue(1) * N / T;
+        vary = dataElasticErr.getValue(1) * dataElasticErr.getValue(0) * N * N / T2;
+        varx = dataElasticErr.getValue(9) * dataElasticErr.getValue(9);
+        corxy = dataElasticCov.getValue(9 * nd + 1) / Math.sqrt(dataElasticCov.getValue(9 * nd + 9) * dataElasticCov.getValue(1 * nd + 1));
+        corxz = dataElasticCov.getValue(3 * nd + 1) / Math.sqrt(dataElasticCov.getValue(3 * nd + 3) * dataElasticCov.getValue(1 * nd + 1));
+        coryz = dataElasticCov.getValue(1 * nd + 3) / Math.sqrt(dataElasticCov.getValue(1 * nd + 1) * dataElasticCov.getValue(3 * nd + 3));
+        double errGm2 = varx + avgz * avgz * vary + avgy * avgy * varz - 2 * avgz * Math.sqrt(varx * vary) * corxy
+                - 2 * avgy * Math.sqrt(varx * varz) * corxz + 2 * avgy * avgz * Math.sqrt(vary * varz) * coryz ;
+
+        System.out.println("\n++++ First Derivatives ++++");
+        System.out.println("Uc " + Uc + " " + errUc + "   cor " + corUc);
+        System.out.println("Um " + Um + " " + errUm + "   cor " + corUm);
+        System.out.println("Pc " + Pc + " " + errPc + "   cor " + corPc);
+        System.out.println("Pm " + Pm + " " + errPm + "   cor " + corPm);
+
+        System.out.println("\n ++++ Second Derivatives ++++");
+        System.out.println("Cvc " + Cvc + " " + Math.sqrt(errCvc2));
+        System.out.println("Cvm " + Cvm + " " + Math.sqrt(errCvm2));
+        System.out.println("Bc  " + Bc + " " + Math.sqrt(errBc2));
+        System.out.println("Bm  " + Bm + " " + Math.sqrt(errBm2));
+        System.out.println("Gc  " + Gc + " " + Math.sqrt(errGc2));
+        System.out.println("Gm  " + Gm + " " + Math.sqrt(errGm2));
+
+        long endTime = System.currentTimeMillis();
+        System.out.println("\ntime (min)  " + (endTime - startTime) / 1000.0 / 60.0);
+    }
+
+    public enum Thermostat {langevin, andersen};
+
+    /**
+     * Inner class for parameters understood by the HSMD3D constructor
+     */
+    public static class SimOverlapParam extends ParameterBase {
+        public int[] seed = null;
+        public double dt = 0.005;
+        public int N = 500;
+        public double rho = 1.0;
+        public double T = 0.5;
+        public long steps = 10000;
+
+        public double gV = 3.094707617816900; //rho=1.0
+        public double gVV = -0.199514733065326;//rho=1.0
+        public double rc = 3.0;
+//        public double gV = 2.751318836651258; //rho=1.2
+//        public double gVV = -1.528909049556595; //rho=1.2
+//        public double rc = 2.8231080866430855;
+
+        public boolean isGraphic = false;
+        public Thermostat thermostat = Thermostat.langevin;
+        public double gamma = 10;
+    }
+}
