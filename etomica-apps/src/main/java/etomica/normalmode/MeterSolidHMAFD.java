@@ -27,7 +27,7 @@ public class MeterSolidHMAFD implements IDataSource {
     protected double V, Vm, Vp;
     protected double rho;
     protected int N, nCells;
-    protected double gV, gVV, mV;
+    protected double gV, gVV;
     protected Vector dri;
     protected final double T;
     protected PotentialCompute potentialMaster0, potentialMasterP, potentialMasterM;
@@ -68,8 +68,12 @@ public class MeterSolidHMAFD implements IDataSource {
         this.debeta = debeta;
         betaP = beta * (1 + this.debeta);
         betaM = beta * (1 - this.debeta);
+        double mb = - 1/2.0;
+        double mbb = 3/4.0;
         scaleBetaP = Math.sqrt(beta / betaP);
         scaleBetaM = Math.sqrt(beta / betaM);
+        scaleBetaP = 1 + mb * debeta;
+        scaleBetaM = 1 - mb * debeta;
 
         //dV
         this.deV = deV;
@@ -83,7 +87,6 @@ public class MeterSolidHMAFD implements IDataSource {
 
         gV   = elasticParams[0];
         gVV  = elasticParams[1];
-        mV = gV - 1.0 / 3.0;
 
         scaleVpHMA = Math.exp( gV * deV + 1.0 / 2.0 * gVV * deV * deV);
         scaleVmHMA = Math.exp(-gV * deV + 1.0 / 2.0 * gVV * deV * deV);
@@ -129,7 +132,7 @@ public class MeterSolidHMAFD implements IDataSource {
 
         //Cv
         x[4] = x[0] * x[0] * N / T2 ;
-        x[5] = 3.0 / 2.0 * (N - 1.0) / N - dbUdebm[1] / (N * beta * beta * T2) + x[1] * x[1] * N / T2;
+        x[5] = 3.0 / 2.0 * (N - 1.0) / N - dbUdebm[1] / N + x[1] * x[1] * N / T2;
 
         //B
         x[6] = dUdeVc[1] / V + rho * T - x[2] * x[2] * V / T;
@@ -137,7 +140,7 @@ public class MeterSolidHMAFD implements IDataSource {
 
         // G
         x[8] = rho + x[0] * x[2] * N / T2;
-        x[9] = dUdeVm[2] / (beta * V * T) + x[1] * x[3] * N / T2  + Pm / T;
+        x[9] = dUdeVm[2] / V + x[1] * x[3] * N / T2  + Pm / T;
 
         return data;
     }

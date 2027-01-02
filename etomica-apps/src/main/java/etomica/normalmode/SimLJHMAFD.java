@@ -169,7 +169,7 @@ public class SimLJHMAFD extends Simulation {
 
         if (isGraphic) {
             SimulationGraphic simGraphic = new SimulationGraphic(sim, SimulationGraphic.TABBED_PANE);
-            simGraphic.setPaintInterval(sim.box, 1000);
+            simGraphic.setPaintInterval(sim.box, 1);
             ColorScheme colorScheme = new ColorScheme() {
                 protected Color[] allColors;
 
@@ -363,11 +363,17 @@ public class SimLJHMAFD extends Simulation {
     public enum Thermostat {langevin, andersen};
 
     public static class SimLJPropsCijParam extends ParameterBase {
-        public int[] seed = null;
+
+
+//        public int[] seed = null;
+        public int[] seed = new int[] {1};
+
+
+
         public double dt = 0.005;
         public int N = 500;
         public double rho = 1.0;
-        public double T = 0.5;
+        public double T = 0.8;
         public long steps = 10000;
 
         public double gV = 3.094707617816900; //rho=1.0
@@ -378,7 +384,7 @@ public class SimLJHMAFD extends Simulation {
 //        public double rc = 2.8231080866430855;
 
         public boolean isGraphic = false;
-        public Thermostat thermostat = Thermostat.langevin;
+        public Thermostat thermostat = Thermostat.andersen;
         public double gamma = 10;
         public double debeta = 1e-4;
         public double deV   = 1e-4;

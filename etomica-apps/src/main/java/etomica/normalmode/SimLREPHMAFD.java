@@ -424,9 +424,9 @@ public class SimLREPHMAFD extends Simulation {
 
     public static class SimParams extends ParameterBase {
         public int[] seed = null;
-        public boolean isGraphic = !true;
+        public boolean isGraphic = !false;
         public double dt = 0.005;
-        public int N = 500;
+        public int N = 864;
         public long steps = 1000;
         public double T = 300;
         public double rho = 0.08502338387498792;
